@@ -1,0 +1,140 @@
+"""ULTRON ses sunucusu: http://127.0.0.1:8765  (python -m voice.sunucu)"""
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Callable
+
+from starlette.applications import Starlette
+from starlette.responses import FileResponse
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.staticfiles import StaticFiles
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+log = logging.getLogger("ultron.sunucu")
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
+HOST, PORT = "127.0.0.1", 8765
+ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+
+
+def _scrub(text: str, secrets: list[str]) -> str:
+    for s in secrets:
+        if s:
+            text = text.replace(s, "***")
+    return text
+
+
+class _Runtime:
+    """Gerçek bileşenler: sunucu açılırken bir kez yüklenir."""
+
+    def __init__(self) -> None:
+        from voice import beyin, efekt, stt, tts
+
+        self.beyin, self.tts = beyin, tts
+        self.gw = beyin.load_gateway()
+        self.settings = efekt.load_settings()
+        log.info("yazıya çevirme modeli yükleniyor (CPU)…")
+        self.transcriber = stt.Transcriber()
+        self.fallback = b""
+
+    async def warm(self) -> None:
+        from voice.oturum import FALLBACK_TEXT
+
+        try:
+            self.fallback = await self.tts.synthesize(FALLBACK_TEXT, self.settings)
+        except self.tts.TTSUnavailable as e:
+            log.warning("yedek ses üretilemedi: %s", e)
+        ok = await self.beyin.ping(self.gw)
+        log.info("çekirdek (OpenClaw): %s", "çevrimiçi" if ok else "ÇEVRİMDIŞI")
+
+    def session(self, send):
+        from voice.oturum import Session
+        from voice.vad import Endpointer
+
+        return Session(
+            send,
+            endpointer=Endpointer(),
+            transcribe=self.transcriber.transcribe,
+            reply_stream=self.beyin.stream_reply,
+            synthesize=self.tts.synthesize,
+            gw=self.gw,
+            settings=self.settings,
+            fallback_wav=self.fallback,
+        )
+
+
+def create_app(session_factory: Callable | None = None, secrets: list[str] | None = None) -> Starlette:
+    state = {"factory": session_factory, "secrets": list(secrets or [])}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if state["factory"] is None:
+            rt = await asyncio.to_thread(_Runtime)
+            await rt.warm()
+            state["factory"] = rt.session
+            state["secrets"].append(rt.gw.token)
+        yield
+
+    async def index(request):
+        return FileResponse(WEB / "index.html")
+
+    async def ws_endpoint(ws: WebSocket):
+        origin = ws.headers.get("origin")
+        if origin is not None and origin not in ALLOWED_ORIGINS:
+            # Tarayıcılar WebSocket'e CORS uygulamaz: başka siteler ULTRON'u süremesin.
+            log.warning("yabancı kaynaktan bağlantı reddedildi: %s", origin)
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+
+        async def send(msg: dict) -> None:
+            await ws.send_text(_scrub(json.dumps(msg, ensure_ascii=False), state["secrets"]))
+
+        session = state["factory"](send)
+        try:
+            while True:
+                m = await ws.receive()
+                if m["type"] == "websocket.disconnect":
+                    break
+                try:
+                    if m.get("bytes") is not None:
+                        await session.on_audio(m["bytes"])
+                    elif m.get("text") is not None:
+                        msg = json.loads(m["text"])
+                        if isinstance(msg, dict):
+                            await session.on_message(msg)
+                except (ValueError, json.JSONDecodeError) as e:
+                    log.debug("girdi atıldı: %s", e)
+                except WebSocketDisconnect:
+                    raise
+                except Exception:
+                    log.exception("oturum hatası (bağlantı sürüyor)")
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await session.close()
+
+    return Starlette(
+        routes=[
+            Route("/", index),
+            WebSocketRoute("/ws", ws_endpoint),
+            Mount("/static", StaticFiles(directory=WEB), name="static"),
+        ],
+        lifespan=lifespan,
+    )
+
+
+def main() -> None:
+    import uvicorn
+
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s.%(msecs)03d %(name)s %(message)s", datefmt="%H:%M:%S"
+    )
+    uvicorn.run(create_app(), host=HOST, port=PORT, log_level="warning", ws_max_size=32 * 1024 * 1024)
+
+
+if __name__ == "__main__":
+    main()

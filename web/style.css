@@ -1,0 +1,81 @@
+/* Kaplama efektleri Sagar Tamang'ın app/globals.css dosyasından (MIT) uyarlandı. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: #000;
+  overflow: hidden;
+  font-family: "Courier New", monospace;
+  color: #ffaa30;
+}
+
+#orb { position: fixed; inset: 0; }
+#orb canvas { display: block; }
+
+.overlay-grain {
+  position: fixed; inset: 0; pointer-events: none; z-index: 10; opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 150px; mix-blend-mode: screen;
+}
+.overlay-scanlines {
+  position: fixed; inset: 0; pointer-events: none; z-index: 11; opacity: 0.3;
+  background: repeating-linear-gradient(to bottom, transparent 0, transparent 2px, rgba(0,0,0,.15) 2px, rgba(0,0,0,.15) 4px);
+}
+.overlay-vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 9;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,.75) 100%);
+}
+
+.hud { position: fixed; z-index: 20; user-select: none; pointer-events: none; }
+
+.hud-title {
+  top: 24px; left: 24px; font-size: 13px; letter-spacing: .35em; opacity: .8;
+  color: #ff5533; text-shadow: 0 0 10px rgba(255, 60, 30, .8);
+}
+.hud-title::after {
+  content: ""; display: block; margin-top: 6px; width: 120px; height: 1px;
+  background: linear-gradient(to right, rgba(255, 60, 30, .9), transparent);
+}
+
+.hud-state {
+  top: 24px; right: 24px; font-size: 13px; letter-spacing: .3em; text-align: right;
+  text-shadow: 0 0 10px rgba(255, 170, 48, .8);
+}
+.hud-state .dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 10px;
+  background: #ffaa30; box-shadow: 0 0 10px #ffaa30; vertical-align: middle;
+}
+.hud-state[data-state="hearing"] .dot { background: #ffcc66; box-shadow: 0 0 14px #ffcc66; }
+.hud-state[data-state="thinking"] .dot { background: #ff2a1a; box-shadow: 0 0 14px #ff2a1a; animation: blink .5s infinite alternate; }
+.hud-state[data-state="speaking"] .dot { background: #ff5533; box-shadow: 0 0 18px #ff5533; }
+@keyframes blink { to { opacity: .2; } }
+
+.hud-alerts {
+  top: 56px; right: 24px; text-align: right; font-size: 11px; letter-spacing: .15em; line-height: 1.8;
+  color: #ff5533; text-shadow: 0 0 8px rgba(255, 60, 30, .7);
+}
+
+.hud-captions {
+  left: 50%; bottom: 48px; transform: translateX(-50%); width: min(820px, 90vw);
+  text-align: center; font-size: 15px; line-height: 1.6; letter-spacing: .04em;
+}
+.hud-captions .you { color: #ffcc99; opacity: .65; min-height: 1.6em; }
+.hud-captions .ultron {
+  color: #ff6644; min-height: 1.6em; text-shadow: 0 0 10px rgba(255, 60, 30, .7);
+}
+.hud-captions .label { opacity: .55; font-size: 11px; letter-spacing: .25em; margin-right: 8px; }
+
+/* Başlat ekranı */
+#start {
+  position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 18px; background: rgba(0, 0, 0, .55);
+}
+#start.hidden { display: none; }
+#start button {
+  padding: 16px 34px; background: rgba(40, 6, 0, .7); border: 1px solid rgba(255, 60, 30, .7);
+  border-radius: 4px; color: #ff6644; font-family: inherit; font-size: 16px; font-weight: bold;
+  letter-spacing: .3em; cursor: pointer; text-shadow: 0 0 8px rgba(255, 60, 30, .8);
+  box-shadow: 0 0 24px rgba(255, 40, 20, .25), 0 0 14px rgba(255, 40, 20, .15) inset;
+}
+#start button:hover { background: rgba(80, 12, 0, .8); border-color: #ff8866; }
+#start .msg { font-size: 12px; letter-spacing: .2em; color: #ff5533; min-height: 1.4em; text-align: center; }
+#start .hint { font-size: 11px; letter-spacing: .15em; opacity: .5; }

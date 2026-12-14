@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ULTRON</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/build/three.module.js",
+        "three/addons/": "/static/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="orb"></div>
+  <div class="overlay-vignette"></div>
+  <div class="overlay-grain"></div>
+  <div class="overlay-scanlines"></div>
+
+  <div class="hud hud-title">U.L.T.R.O.N.</div>
+  <div class="hud hud-state" id="state" data-state="listening"><span class="dot"></span><span id="state-label">BEKLEMEDE</span></div>
+  <div class="hud hud-alerts" id="alerts"></div>
+  <div class="hud hud-captions">
+    <div class="you"><span class="label">PATRON</span><span id="cap-you"></span></div>
+    <div class="ultron"><span class="label">ULTRON</span><span id="cap-ultron"></span></div>
+  </div>
+
+  <div id="start">
+    <button id="start-btn" type="button">SİSTEMİ BAŞLAT</button>
+    <div class="msg" id="start-msg"></div>
+    <div class="hint">Mikrofon izni istenecek. Hoparlör açık kalabilir.</div>
+  </div>
+
+  <script type="module" src="/static/ultron.js"></script>
+</body>
+</html>
