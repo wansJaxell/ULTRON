@@ -1,11 +1,6 @@
 import { createOrb } from "./orb.js";
+import { createHud } from "./hud.js";
 
-const LABELS = {
-  listening: "DİNLİYOR",
-  hearing: "DUYUYOR",
-  thinking: "DÜŞÜNÜYOR",
-  speaking: "KONUŞUYOR",
-};
 const ALERT = {
   core: "ÇEKİRDEK ÇEVRİMDIŞI",
   tts: "SES MODÜLÜ ÇEVRİMDIŞI",
@@ -15,6 +10,8 @@ const ALERT = {
 const $ = (id) => document.getElementById(id);
 const orb = createOrb($("orb"));
 window.__orb = orb;
+const hud = createHud();
+window.__hud = hud;
 
 let state = "idle";
 let ws = null;
@@ -27,8 +24,7 @@ const status = { core: true, tts: true, gpu_busy: false };
 // --- HUD ---------------------------------------------------------------
 function setState(s) {
   state = s;
-  $("state").dataset.state = s;
-  $("state-label").textContent = LABELS[s] || "BEKLEMEDE";
+  hud.setState(s);
   orb.setState(s);
 }
 
@@ -38,6 +34,7 @@ function renderAlerts() {
   if (!status.tts) list.push(ALERT.tts);
   if (status.gpu_busy) list.push(ALERT.gpu);
   $("alerts").innerHTML = list.map((t) => `<div>${t}</div>`).join("");
+  hud.onStatus(status, wsDown);
 }
 
 // --- Çalma kuyruğu ---------------------------------------------------------
@@ -130,6 +127,15 @@ function onMessage(ev) {
     case "stop":
       stopAll();
       break;
+    case "telemetry":
+      hud.onTelemetry(m);
+      break;
+    case "info":
+      hud.onInfo(m);
+      break;
+    case "metrics":
+      hud.onMetrics(m);
+      break;
     case "status":
       Object.assign(status, { core: m.core, tts: m.tts, gpu_busy: m.gpu_busy });
       renderAlerts();
@@ -172,7 +178,10 @@ function levelLoop() {
 }
 
 // --- Başlat -------------------------------------------------------------------
+let starting = false;
 async function start() {
+  if (starting || ctx) return;
+  starting = true;
   $("start-msg").textContent = "";
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -192,17 +201,35 @@ async function start() {
     outAnalyser = ctx.createAnalyser();
     outAnalyser.fftSize = 2048;
     outAnalyser.connect(ctx.destination);
+    hud.setAnalysers(micAnalyser, outAnalyser);
   } catch (e) {
     console.error(e);
+    ctx = null;
+    starting = false;
     $("start-msg").textContent = "MİKROFON İZNİ GEREKLİ";
+    $("start").classList.remove("hidden");
     return;
   }
-  $("start").classList.add("hidden");
-  connect();
+  starting = false;
+  // Tarayıcı ses çalmayı kullanıcı dokunuşuna bağlarsa: ilk tık/tuşla etkinleştir.
+  if (ctx.state === "suspended") {
+    $("start-msg").textContent = "SESİ ETKİNLEŞTİRMEK İÇİN TIKLA";
+    $("start").classList.remove("hidden");
+    const resume = async () => {
+      await ctx.resume();
+      $("start").classList.add("hidden");
+    };
+    window.addEventListener("pointerdown", resume, { once: true });
+    window.addEventListener("keydown", resume, { once: true });
+  } else {
+    $("start").classList.add("hidden");
+  }
   levelLoop();
 }
 
 $("start-btn").addEventListener("click", start);
+connect(); // paneller mikrofon olmadan da canlı veri gösterir
+start(); // düğmesiz: sayfa açılınca doğrudan dinlemeye başla
 
 // Doğrulama yardımcıları
 window.__test = {
@@ -212,6 +239,7 @@ window.__test = {
       outAnalyser = ctx.createAnalyser();
       outAnalyser.connect(ctx.destination);
       micAnalyser = ctx.createAnalyser();
+      hud.setAnalysers(micAnalyser, outAnalyser);
       levelLoop();
     }
     setState("speaking");

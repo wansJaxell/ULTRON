@@ -52,7 +52,9 @@ python -c "from faster_whisper import WhisperModel; WhisperModel('small', device
 
 ## Kullanım
 
-`ULTRON.bat` dosyasına çift tıkla. Tarayıcı `http://127.0.0.1:8765` adresinde açılır, **SİSTEMİ BAŞLAT**'a bas ve mikrofon izni ver.
+`ULTRON.bat` dosyasına çift tıkla. Sistem hazır olunca Chrome (yoksa Edge) ayrı bir profille, tam ekran uygulama modunda açılır ve ULTRON doğrudan dinlemeye başlar. Mikrofon izni yalnızca ilk açılışta sorulur. Tam ekrandan çıkış F11, kapatma Alt+F4.
+
+Ekranda ortada küre ve etrafında dönen üç dikey yörünge, kenarlarda canlı paneller var: CPU/RAM ve GPU/VRAM grafikleri, mikrofon dalga formu, ULTRON'un ses spektrumu, ham PCM akışı, durumla ateşlenen sinir ağı şeması ve her turun gecikme ölçümleri.
 
 Farklı bir Python kullanıyorsan: `set ULTRON_PYTHON=C:\yol\python.exe`
 
@@ -86,6 +88,7 @@ mikrofon (AudioWorklet)            cümle böl → Edge TTS → ffmpeg ◄─   
 | `voice/oturum.py` | Dinle, düşün, konuş döngüsü; söz kesme, yankı, hata yolları |
 | `voice/vad.py` | Konuşma başı/sonu tespiti ve hoparlör yankısı kuralları |
 | `voice/stt.py` | CPU'da Türkçe yazıya çevirme |
+| `voice/telemetri.py` | HUD için canlı sistem verisi (CPU, RAM, GPU, VRAM, model adı) |
 | `voice/beyin.py` | OpenClaw akış istemcisi (token tarayıcıya asla gitmez) |
 | `voice/metin.py` | Cümle bölme, markdown/kod temizliği, yankı karşılaştırması |
 | `voice/tts.py`, `voice/efekt.py` | Edge TTS ve robotik efekt zinciri |

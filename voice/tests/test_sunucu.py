@@ -118,3 +118,34 @@ def test_session_error_does_not_drop_connection():
         ws.send_json({"type": "boom"})
         ws.send_json({"type": "hello"})
         assert ws.receive_json()["type"] == "status"
+
+# ---- Canlı HUD verisi ----
+
+
+def test_info_and_telemetry_stream():
+    async def fake_telemetry():
+        return {"type": "telemetry", "cpu": 12, "note": SECRET}
+
+    app = create_app(session_factory=FakeSession, secrets=[SECRET], telemetry_fn=fake_telemetry,
+                     telemetry_interval=0.05, model="qwen3.5:9b")
+    with TestClient(app).websocket_connect("/ws") as ws:
+        assert ws.receive_json() == {"type": "info", "model": "qwen3.5:9b"}
+        t1 = ws.receive_json()
+        t2 = ws.receive_json()
+        assert t1["type"] == t2["type"] == "telemetry"
+        assert t1["cpu"] == 12 and SECRET not in t1["note"]
+
+
+def test_telemetry_error_does_not_drop_connection():
+    calls = {"n": 0}
+
+    async def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("ölçüm hatası")
+        return {"type": "telemetry", "cpu": 5}
+
+    app = create_app(session_factory=FakeSession, telemetry_fn=flaky, telemetry_interval=0.05, model="m")
+    with TestClient(app).websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "info"
+        assert ws.receive_json() == {"type": "telemetry", "cpu": 5}

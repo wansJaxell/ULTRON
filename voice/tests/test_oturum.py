@@ -313,3 +313,24 @@ async def test_deaf_mark_only_when_finished():
     await h.session.drain()
     await h.end_all()
     assert h.ep.deaf_marks == 1
+
+# ---- HUD ölçümleri ----
+
+
+async def test_metrics_sent_once_after_first_audio():
+    h = Harness(replies=[["Bir. ", "İki. ", "Üç."]])
+    await h.utter()
+    await h.session.drain()
+    metrics = [m for m in h.sent if m["type"] == "metrics"]
+    assert len(metrics) == 1
+    m = metrics[0]
+    assert m["stt_ms"] >= 0 and m["first_audio_ms"] >= 0
+    first_audio = next(i for i, x in enumerate(h.sent) if x["type"] == "audio")
+    assert h.sent.index(m) == first_audio + 1
+
+
+async def test_no_metrics_when_echo_dropped():
+    h = Harness(transcripts=[""])
+    await h.utter()
+    await h.session.drain()
+    assert not [m for m in h.sent if m["type"] == "metrics"]

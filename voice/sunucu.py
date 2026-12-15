@@ -66,8 +66,31 @@ class _Runtime:
         )
 
 
-def create_app(session_factory: Callable | None = None, secrets: list[str] | None = None) -> Starlette:
-    state = {"factory": session_factory, "secrets": list(secrets or [])}
+async def _telemetry_pump(send, fn, interval: float) -> None:
+    """HUD panelleri için saniyede bir sistem verisi; ölçüm hatası bağlantıyı koparmaz."""
+    while True:
+        try:
+            await send(await fn())
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # ölçüm ya da gönderim hatası: bu turu atla
+            log.debug("telemetri atlandı: %s", e)
+        await asyncio.sleep(interval)
+
+
+def create_app(
+    session_factory: Callable | None = None,
+    secrets: list[str] | None = None,
+    telemetry_fn: Callable | None = None,
+    telemetry_interval: float = 1.0,
+    model: str | None = None,
+) -> Starlette:
+    state = {
+        "factory": session_factory,
+        "secrets": list(secrets or []),
+        "telemetry": telemetry_fn,
+        "model": model,
+    }
 
     @asynccontextmanager
     async def lifespan(app):
@@ -76,6 +99,10 @@ def create_app(session_factory: Callable | None = None, secrets: list[str] | Non
             await rt.warm()
             state["factory"] = rt.session
             state["secrets"].append(rt.gw.token)
+            from voice import telemetri
+
+            state["telemetry"] = telemetri.snapshot
+            state["model"] = telemetri.model_name()
         yield
 
     async def index(request):
@@ -94,6 +121,10 @@ def create_app(session_factory: Callable | None = None, secrets: list[str] | Non
             await ws.send_text(_scrub(json.dumps(msg, ensure_ascii=False), state["secrets"]))
 
         session = state["factory"](send)
+        pump = None
+        if state["telemetry"] is not None:
+            await send({"type": "info", "model": state["model"]})
+            pump = asyncio.create_task(_telemetry_pump(send, state["telemetry"], telemetry_interval))
         try:
             while True:
                 m = await ws.receive()
@@ -115,6 +146,8 @@ def create_app(session_factory: Callable | None = None, secrets: list[str] | Non
         except WebSocketDisconnect:
             pass
         finally:
+            if pump is not None:
+                pump.cancel()
             await session.close()
 
     return Starlette(

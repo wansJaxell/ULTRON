@@ -277,6 +277,59 @@ export function createOrb(container) {
   }));
   orbGroup.add(dustPoints);
 
+  // 3 dikey yörünge: küreyi saran, farklı açılarda duran halkalar ve üzerlerinde dolaşan uydular
+  const dotTex = new THREE.CanvasTexture(dotC);
+  const orbitGroup = new THREE.Group();
+  const RO = 2.35;
+  const orbits = [];
+  const circlePts = (r, segs = 240) => {
+    const pts = [];
+    for (let j = 0; j <= segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      pts.push(new THREE.Vector3(r * Math.cos(a), r * Math.sin(a), 0));
+    }
+    return new THREE.BufferGeometry().setFromPoints(pts);
+  };
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Group();
+    const mainMat = lineMat(C_RED, 0.25);
+    ring.add(new THREE.Line(circlePts(RO), mainMat));
+    ring.add(new THREE.Line(circlePts(RO + 0.05), lineMat(C_DIM, 0.18)));
+    // ölçek çentikleri
+    const ticks = [];
+    for (let j = 0; j < 96; j++) {
+      const a = (j / 96) * Math.PI * 2;
+      const len = j % 8 === 0 ? 0.12 : 0.05;
+      ticks.push(new THREE.Vector3(RO * Math.cos(a), RO * Math.sin(a), 0));
+      ticks.push(new THREE.Vector3((RO - len) * Math.cos(a), (RO - len) * Math.sin(a), 0));
+    }
+    const tickLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ticks), lineMat(C_MID, 0.35));
+    ring.add(tickLines);
+    // parlak yaylar
+    const arcs = new THREE.Group();
+    for (let k = 0; k < 3; k++) {
+      const start = (k / 3) * Math.PI * 2 + i;
+      const pts = [];
+      for (let j = 0; j <= 40; j++) {
+        const a = start + (j / 40) * 0.6;
+        pts.push(new THREE.Vector3((RO + 0.1) * Math.cos(a), (RO + 0.1) * Math.sin(a), 0));
+      }
+      arcs.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat(C_HOT, 0.3)));
+    }
+    ring.add(arcs);
+    // uydu
+    const node = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12),
+      new THREE.MeshBasicMaterial({ color: C_HOT, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: C_RED, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false }));
+    ring.add(node, halo);
+    ring.rotation.y = (i * Math.PI) / 3;
+    ring.userData = { phase: i * 2.1, speed: 0.45 + i * 0.18, dir: i % 2 ? -1 : 1, node, halo, mainMat, arcs };
+    orbits.push(ring);
+    orbitGroup.add(ring);
+  }
+  orbGroup.add(orbitGroup);
+
   // Tarama halkaları
   function scanRing(radius, thick) {
     const m = new THREE.Mesh(new THREE.RingGeometry(radius - thick, radius + thick, 120),
@@ -374,6 +427,18 @@ export function createOrb(container) {
     scan2.material.opacity = (0.15 + (state === "thinking" ? 0.2 : 0)) * s2;
 
     dustPoints.rotation.y += 0.0002 * sp;
+
+    orbitGroup.rotation.y += 0.0025 * sp;
+    const thinking = state === "thinking" ? 1 : 0;
+    for (const ring of orbits) {
+      const u = ring.userData;
+      const a = t * u.speed * u.dir * (0.5 + sp * 0.5) + u.phase;
+      u.node.position.set(RO * Math.cos(a), RO * Math.sin(a), 0);
+      u.halo.position.copy(u.node.position);
+      u.halo.scale.setScalar(0.25 + speakLevel * 0.35 + thinking * 0.1);
+      u.arcs.rotation.z -= 0.004 * sp * u.dir;
+      u.mainMat.opacity = Math.min(0.55, 0.2 + speakLevel * 0.25 + thinking * 0.12);
+    }
 
     flickerTimer += dt;
     if (flickerTimer > 0.1) {

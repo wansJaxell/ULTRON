@@ -7,10 +7,10 @@ def base():
     return copy.deepcopy(load_settings())
 
 
-def test_pitch_minus3():
+def test_pitch_minus5():
     f = build_filter(base())
-    assert "asetrate=24000*0.8409" in f
-    assert "atempo=1.1892" in f
+    assert "asetrate=24000*0.7492" in f
+    assert "atempo=1.3348" in f
 
 
 def test_ring_mod():

@@ -3,6 +3,7 @@ import asyncio
 import base64
 import contextlib
 import logging
+import time
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 from voice import gpu
@@ -51,7 +52,8 @@ class Session:
         self._last_sentence: str | None = None
         self._interrupted_after: str | None = None
         self._barged = False
-        self._fresh_speech = False  # söz ULTRON konuşmaya başlamadan önce başladı
+        self._fresh_speech = False
+        self._turn_metrics: dict | None = None  # söz ULTRON konuşmaya başlamadan önce başladı
 
     # --- yardımcılar ---------------------------------------------------
     async def _set_state(self, state: str) -> None:
@@ -110,7 +112,9 @@ class Session:
                 await self._on_utterance(payload)
 
     async def _on_utterance(self, audio: bytes) -> None:
+        t0 = time.perf_counter()
         text = (await asyncio.to_thread(self._transcribe, audio)).strip()
+        stt_ms = round((time.perf_counter() - t0) * 1000)
         fresh, self._fresh_speech = self._fresh_speech, False
         barged, self._barged = self._barged, False
         check_echo = (barged or self.state == "speaking") and not fresh
@@ -127,6 +131,8 @@ class Session:
         await self._send({"type": "transcript", "text": text})
         await self._cancel_reply()
         self._generation += 1
+        # HUD ölçümü: ilk ses gidince bir kez gönderilir
+        self._turn_metrics = {"stt_ms": stt_ms, "t_reply": time.perf_counter()}
         self._reply_task = asyncio.create_task(self._respond(text, self._generation))
 
     async def on_message(self, msg: dict) -> None:
@@ -210,3 +216,7 @@ class Session:
                 "wav_b64": base64.b64encode(wav).decode("ascii"),
             }
         )
+        tm, self._turn_metrics = self._turn_metrics, None
+        if tm is not None:
+            first_ms = round((time.perf_counter() - tm["t_reply"]) * 1000)
+            await self._send({"type": "metrics", "stt_ms": tm["stt_ms"], "first_audio_ms": first_ms})

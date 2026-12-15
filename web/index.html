@@ -14,24 +14,81 @@
     }
   </script>
 </head>
-<body>
+<body data-state="idle">
   <div id="orb"></div>
   <div class="overlay-vignette"></div>
   <div class="overlay-grain"></div>
   <div class="overlay-scanlines"></div>
 
-  <div class="hud hud-title">U.L.T.R.O.N.</div>
-  <div class="hud hud-state" id="state" data-state="listening"><span class="dot"></span><span id="state-label">BEKLEMEDE</span></div>
-  <div class="hud hud-alerts" id="alerts"></div>
-  <div class="hud hud-captions">
-    <div class="you"><span class="label">PATRON</span><span id="cap-you"></span></div>
-    <div class="ultron"><span class="label">ULTRON</span><span id="cap-ultron"></span></div>
+  <!-- dış çerçeve -->
+  <svg class="frame" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M40 18 H560 L590 40 H1010 L1040 18 H1560 L1582 40 V860 L1560 882 H1040 L1010 860 H590 L560 882 H40 L18 860 V40 Z" />
+    <path class="thin" d="M600 52 H1000 M600 848 H1000" />
+    <path class="tick" d="M18 420 L30 450 L18 480 M1582 420 L1570 450 L1582 480" />
+  </svg>
+
+  <div class="hud col left">
+    <section class="panel core">
+      <h1>U.L.T.R.O.N. <span>// CORE SYSTEM</span></h1>
+      <dl>
+        <dt>MODEL</dt><dd id="k-model">--</dd>
+        <dt>CORE LINK</dt><dd id="k-core">--</dd>
+        <dt>VOICE MODULE</dt><dd id="k-voice">--</dd>
+        <dt>GPU</dt><dd id="k-gpu">--</dd>
+        <dt>SESSION</dt><dd id="k-up">00:00:00</dd>
+        <dt>LOCAL TIME</dt><dd id="k-time">--</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2>CPU / RAM <span><b id="v-cpu">--</b> · <i id="v-ram">--</i></span></h2>
+      <canvas id="c-sys"></canvas>
+    </section>
+    <section class="panel">
+      <h2>AUDIO INPUT <span>16 kHz · MIC</span></h2>
+      <canvas id="c-mic"></canvas>
+    </section>
+    <section class="panel grow">
+      <h2>RAW STREAM <span>PCM16</span></h2>
+      <pre id="hex"></pre>
+    </section>
   </div>
 
-  <div id="start">
+  <div class="hud col right">
+    <section class="panel">
+      <h2>NEURAL LINK <span id="bar-state-small"></span></h2>
+      <canvas id="c-net" class="tall"></canvas>
+    </section>
+    <section class="panel">
+      <h2>GPU / VRAM <span><b id="v-gpu">--</b> · <i id="v-vram">--</i></span></h2>
+      <canvas id="c-gpu"></canvas>
+    </section>
+    <section class="panel">
+      <h2>VOICE OUTPUT <span>SPECTRUM</span></h2>
+      <canvas id="c-out"></canvas>
+    </section>
+    <section class="panel grow">
+      <h2>RESPONSE LATENCY <span>TURN <b id="k-turns">0</b></span></h2>
+      <dl class="inline">
+        <dt>SPEECH→TEXT</dt><dd id="k-stt">--</dd>
+        <dt>FIRST VOICE</dt><dd id="k-first">--</dd>
+      </dl>
+      <canvas id="c-lat"></canvas>
+    </section>
+  </div>
+
+  <div class="hud hud-alerts" id="alerts"></div>
+
+  <div class="hud bottom">
+    <div class="captions">
+      <div class="you"><span class="label">PATRON</span><span id="cap-you"></span></div>
+      <div class="ultron"><span class="label">ULTRON</span><span id="cap-ultron"></span></div>
+    </div>
+    <div class="statebar"><span class="dot"></span>SYSTEM // <b id="bar-state">BEKLEMEDE</b></div>
+  </div>
+
+  <div id="start" class="hidden">
     <button id="start-btn" type="button">SİSTEMİ BAŞLAT</button>
     <div class="msg" id="start-msg"></div>
-    <div class="hint">Mikrofon izni istenecek. Hoparlör açık kalabilir.</div>
   </div>
 
   <script type="module" src="/static/ultron.js"></script>
