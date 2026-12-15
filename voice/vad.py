@@ -1,5 +1,6 @@
 """Konuşma uç nokta tespiti (Silero VAD, CPU) + hoparlör yankısına karşı kurallar."""
 import math
+from collections import deque
 from typing import Callable
 
 import numpy as np
@@ -42,6 +43,7 @@ class Endpointer:
         min_speech_ms: float = 250,
         barge_min_ms: float = 400,
         deaf_ms: float = 300,
+        pre_roll_ms: float = 320,
     ) -> None:
         self._prob = prob_fn or _silero_prob_fn()
         self.threshold = threshold
@@ -50,6 +52,9 @@ class Endpointer:
         self._min_frames = _frames(min_speech_ms)
         self._barge_frames = _frames(barge_min_ms)
         self._deaf_total = _frames(deaf_ms)
+        self._pre_roll_ms = pre_roll_ms
+        # Ön kayıt: algılama eşiği aşılmadan önceki ses ("h", "s" gibi yumuşak başlangıçlar) kırpılmasın.
+        self._pre: deque[bytes] = deque(maxlen=_frames(pre_roll_ms) + max(self._min_frames, self._barge_frames))
         self._speaking = False
         self._deaf_left = 0
         self._reset()
@@ -57,6 +62,7 @@ class Endpointer:
     def _reset(self) -> None:
         self._in_speech = False
         self._buf: list[bytes] = []
+        self._pre.clear()
         self._voiced_run = 0
         self._silent_run = 0
 
@@ -89,15 +95,17 @@ class Endpointer:
                 return [("utterance", audio)]
             return []
 
+        self._pre.append(frame)
         if not voiced:
-            self._buf = []
             self._voiced_run = 0
             return []
-        self._buf.append(frame)
         self._voiced_run += 1
         needed = self._barge_frames if self._speaking else self._min_frames
         if self._voiced_run >= needed:
             self._in_speech = True
             self._silent_run = 0
+            keep = _frames(self._pre_roll_ms) + self._voiced_run
+            self._buf = list(self._pre)[-keep:]
+            self._pre.clear()
             return [("barge_in" if self._speaking else "speech_start", None)]
         return []

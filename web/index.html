@@ -14,7 +14,7 @@
     }
   </script>
 </head>
-<body data-state="idle">
+<body data-state="sleep">
   <div id="orb"></div>
   <div class="overlay-vignette"></div>
   <div class="overlay-grain"></div>
@@ -47,9 +47,10 @@
       <h2>AUDIO INPUT <span>16 kHz · MIC</span></h2>
       <canvas id="c-mic"></canvas>
     </section>
-    <section class="panel grow">
-      <h2>RAW STREAM <span>PCM16</span></h2>
-      <pre id="hex"></pre>
+    <section class="panel grow ops">
+      <h2>OPERATIONS <span id="ops-state">BEKLEMEDE</span></h2>
+      <div class="ops-folder"><span>KLASÖR</span><b id="ops-folder">—</b></div>
+      <ol id="ops-list"></ol>
     </section>
   </div>
 

@@ -1,0 +1,20 @@
+# ULTRON'un kulağı için sözlük: satır başına bir kelime ya da kısa ifade.
+# Sık kullandığın proje adlarını, teknik terimleri ve yanlış duyulan kelimeleri buraya ekle.
+# Değişiklik ULTRON yeniden başlatılınca geçerli olur. Listeyi kısa tut (en fazla ~60 terim).
+ULTRON
+Patron
+hadi
+yardımcı
+Binance
+WebSocket
+config
+yapılandırma
+script
+Python
+GitHub
+Telegram
+indikatör
+makine öğrenmesi
+Bitcoin
+OpenClaw
+Ollama

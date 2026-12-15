@@ -7,7 +7,9 @@ const HIST = 90; // grafik geçmişi (saniye)
 
 const $ = (id) => document.getElementById(id);
 
-const STATE_TR = { listening: "DİNLİYOR", hearing: "DUYUYOR", thinking: "DÜŞÜNÜYOR", speaking: "KONUŞUYOR", idle: "BEKLEMEDE" };
+const STATE_TR = { sleep: "UYKUDA — \"ULTRON\" DE", listening: "DİNLİYOR", asking: "CEVAP BEKLİYOR — EVET / HAYIR", hearing: "DUYUYOR", thinking: "DÜŞÜNÜYOR", working: "ÇALIŞIYOR", speaking: "KONUŞUYOR", idle: "BEKLEMEDE" };
+const ICON = { write: "✎", edit: "✎", read: "◉", exec: "▶", search: "⌕", fetch: "⇩", warn: "!", other: "•" };
+const MAX_OPS = 9;
 
 function fitCanvas(c) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -76,10 +78,9 @@ export function createHud() {
   let mic = null;
   let out = null;
   const t0 = Date.now();
-  let hexOffset = 0;
-  const hexLines = [];
-  let lastHex = 0;
   let lastFrame = 0;
+  const ops = []; // etkinlik satırları (en yeni sonda)
+  let work = { active: false, who: "", since: 0 };
   let turns = 0;
 
   // Sinir ağı: katmanlar, ateşlenen bağlar
@@ -185,25 +186,51 @@ export function createHud() {
     ctx.globalAlpha = 1;
   }
 
-  function drawHex(now) {
-    if (now - lastHex < 120) return;
-    lastHex = now;
-    let line = hexOffset.toString(16).toUpperCase().padStart(6, "0") + "  ";
-    if (mic) {
-      mic.getByteTimeDomainData(micBytes);
-      for (let i = 0; i < 8; i++) line += micBytes[i * 127].toString(16).toUpperCase().padStart(2, "0") + " ";
-    } else line += "-- -- -- -- -- -- -- --";
-    hexOffset += 1024;
-    hexLines.push(line);
-    if (hexLines.length > 11) hexLines.shift();
-    $("hex").textContent = hexLines.join("\n");
+  // --- etkinlik penceresi: ULTRON'un gerçekten yaptığı işler ---
+  function renderOps() {
+    const list = $("ops-list");
+    list.replaceChildren(
+      ...ops.map((o) => {
+        const li = document.createElement("li");
+        li.className = !o.ok ? "err" : o.phase === "start" ? "run" : "ok";
+        if (o.who === "YARDIMCI") li.classList.add("helper");
+        const cell = (tag, text, cls) => {
+          const el = document.createElement(tag);
+          el.textContent = text;
+          if (cls) el.className = cls;
+          return el;
+        };
+        li.append(cell("time", o.time), cell("i", ICON[o.kind] || ICON.other), cell("b", o.label), cell("span", o.target, "target"));
+        if (o.who === "YARDIMCI") li.append(cell("em", "YRD"));
+        return li;
+      }),
+    );
+  }
+  function onActivity(m) {
+    const i = ops.findIndex((o) => o.id === m.id);
+    if (i >= 0) ops[i] = m;
+    else ops.push(m);
+    while (ops.length > MAX_OPS) ops.shift();
+    renderOps();
+  }
+  function onWork(m) {
+    if (m.folder) $("ops-folder").textContent = m.folder;
+    if (m.active === undefined) return;
+    work = { active: m.active, who: m.who || "", since: m.active ? Date.now() : 0 };
+    if (!m.active) $("ops-state").textContent = "BEKLEMEDE";
+  }
+  function drawWork() {
+    if (!work.active) return;
+    const s = Math.floor((Date.now() - work.since) / 1000);
+    const who = work.who === "YARDIMCI" ? "YARDIMCI " : "";
+    $("ops-state").textContent = `${who}ÇALIŞIYOR ${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
   }
 
   function drawNet(dt) {
     const { ctx, w, h } = fitCanvas($("c-net"));
     ctx.clearRect(0, 0, w, h);
     const lv = state === "speaking" ? level(out) * 6 : state === "hearing" ? level(mic) * 10 : 0;
-    const rate = { listening: 0.01, hearing: 0.05, thinking: 0.22, speaking: 0.06, idle: 0.005 }[state] + lv * 0.2;
+    const rate = ({ sleep: 0.002, listening: 0.01, asking: 0.03, hearing: 0.05, thinking: 0.22, working: 0.3, speaking: 0.06 }[state] ?? 0.005) + lv * 0.2;
     const pos = (l, i) => [((l + 0.5) / layers.length) * w, ((i + 1) / (layers[l] + 1)) * h];
     const decay = Math.pow(0.04, dt);
     for (const e of edges) {
@@ -274,7 +301,7 @@ export function createHud() {
     drawSpectrum();
     drawNet(dt);
     drawLatency();
-    drawHex(now);
+    drawWork();
     clock();
   }
   requestAnimationFrame(frame);
@@ -284,6 +311,8 @@ export function createHud() {
     onInfo,
     onMetrics,
     onStatus,
+    onActivity,
+    onWork,
     setState,
     setAnalysers(m, o) {
       mic = m;

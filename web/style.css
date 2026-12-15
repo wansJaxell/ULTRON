@@ -82,7 +82,19 @@ canvas { display: block; width: 100%; height: 70px; }
 canvas.tall { height: 120px; }
 .panel.grow canvas { height: calc(100% - 52px); min-height: 50px; }
 
-pre#hex { font-size: 12px; line-height: 1.45; color: var(--dim); letter-spacing: .05em; white-space: pre; overflow: hidden; }
+/* Etkinlik penceresi: ULTRON'un gerçekten yaptığı işler */
+.ops-folder { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; letter-spacing: .08em; color: var(--dim); margin-bottom: 8px; }
+.ops-folder b { color: var(--hot); font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ops-list { list-style: none; font-size: 12px; line-height: 1.75; overflow: hidden; }
+#ops-list li { display: grid; grid-template-columns: auto 14px auto 1fr auto; gap: 7px; align-items: baseline; white-space: nowrap; color: var(--dim); }
+#ops-list time { font-size: 10px; opacity: .75; }
+#ops-list i { font-style: normal; color: var(--red); text-align: center; text-shadow: var(--glow); }
+#ops-list b { font-weight: normal; color: var(--hot); }
+#ops-list .target { overflow: hidden; text-overflow: ellipsis; }
+#ops-list li.run b { animation: blink .5s infinite alternate; }
+#ops-list li.err b { color: #fff; background: rgba(255, 30, 10, .55); padding: 0 4px; }
+#ops-list em { font-style: normal; font-size: 9px; letter-spacing: .12em; color: #000; background: var(--hot); padding: 0 4px; }
+body[data-state="sleep"] .statebar, body[data-state="sleep"] .captions { opacity: .5; }
 
 /* Uyarılar */
 .hud-alerts {

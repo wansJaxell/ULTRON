@@ -1,63 +1,96 @@
+"""Sesli oturum: uyku -> dikte -> çalışma -> rapor; yardımcı ajan; dürüstlük denetimi."""
 import asyncio
 import base64
 
-import pytest
-
+from voice.ajan import AgentEvent
 from voice.beyin import CoreUnavailable
-from voice.oturum import Session
+from voice.oturum import (
+    APPROVE_ASK_TEXT,
+    APPROVE_TIMEOUT_TEXT,
+    APPROVE_UNCLEAR_TEXT,
+    ASK_HELPER_TEXT,
+    BUSY_TEXT,
+    DECLINED_TEXT,
+    FALLBACK_TEXT,
+    HELPER_NO_ACTION_TEXT,
+    NO_TASK_TEXT,
+    STOPPED_TEXT,
+    Session,
+)
 from voice.tts import TTSUnavailable
 
 FRAME = b"\x00" * 1024
 FALLBACK = b"FALLBACK-WAV"
+IDLE = 10  # testlerde "30 saniye" = 10 sessiz çerçeve
+
+
+def T(text):
+    return AgentEvent("text", text=text)
+
+
+def tool(call_id="c1", name="write", args=None, ok=True):
+    args = args or {"path": "proje/bot/config.json"}
+    return [AgentEvent("tool_start", call_id=call_id, tool=name, args=args), AgentEvent("tool_end", call_id=call_id, ok=ok)]
 
 
 class FakeEndpointer:
     def __init__(self):
-        self.script: list[list] = []
-        self.speaking_calls: list[bool] = []
+        self.script = []
+        self.speaking = []
         self.deaf_marks = 0
 
     def feed(self, frame):
         return self.script.pop(0) if self.script else []
 
     def set_speaking(self, on):
-        self.speaking_calls.append(on)
+        self.speaking.append(on)
 
     def mark_playback_ended(self):
         self.deaf_marks += 1
 
 
-class Harness:
-    def __init__(self, replies=None, transcripts=None, synth_fail=False, core_fail=False):
-        self.sent: list[dict] = []
-        self.ep = FakeEndpointer()
-        self.transcripts = list(transcripts or ["merhaba"])
-        self.replies = list(replies or [["Bir. ", "İki."]])
-        self.reply_calls: list[dict] = []
-        self.synth_calls: list[str] = []
-        self.synth_fail = synth_fail
-        self.core_fail = core_fail
+class FakeAgent:
+    def __init__(self, runs, fail=None):
+        self.runs = list(runs)
+        self.fail = fail
+        self.calls = []
+        self.aborts = 0
+        self.resolved = []
         self.block = asyncio.Event()
+
+    async def run(self, text, *, helper=False, notes=()):
+        self.calls.append({"text": text, "helper": helper, "notes": list(notes)})
+        if self.fail:
+            raise self.fail
+        for ev in self.runs.pop(0) if self.runs else []:
+            if ev == "<BLOCK>":
+                await self.block.wait()
+                continue
+            yield ev
+
+    async def abort(self):
+        self.aborts += 1
+
+    async def resolve(self, approval_id, allow):
+        self.resolved.append((approval_id, allow))
+        self.block.set()  # onay gelince iş sürer
+
+
+class Harness:
+    def __init__(self, runs=(), heard=(), synth_fail=False, agent_fail=None, **kw):
+        self.sent = []
+        self.ep = FakeEndpointer()
+        self.heard = list(heard)
+        self.agent = FakeAgent(runs, agent_fail)
+        self.synth_fail = synth_fail
 
         async def send(msg):
             self.sent.append(msg)
 
         def transcribe(audio):
-            return self.transcripts.pop(0)
-
-        async def reply_stream(gw, text, interrupted_after=None):
-            self.reply_calls.append({"text": text, "interrupted_after": interrupted_after})
-            if self.core_fail:
-                raise CoreUnavailable("down")
-            chunks = self.replies.pop(0)
-            for c in chunks:
-                if c == "<BLOCK>":
-                    await self.block.wait()
-                    continue
-                yield c
+            return self.heard.pop(0)
 
         async def synthesize(text, settings):
-            self.synth_calls.append(text)
             if self.synth_fail:
                 raise TTSUnavailable("offline")
             return f"WAV:{text}".encode()
@@ -65,272 +98,493 @@ class Harness:
         async def gpu_busy():
             return False
 
-        self.session = Session(
-            send,
-            endpointer=self.ep,
-            transcribe=transcribe,
-            reply_stream=reply_stream,
-            synthesize=synthesize,
-            gw=None,
-            settings={},
-            fallback_wav=FALLBACK,
-            gpu_busy=gpu_busy,
-        )
+        self.s = Session(send, endpointer=self.ep, transcribe=transcribe, agent=self.agent, synthesize=synthesize,
+                         settings={}, fallback_wav=FALLBACK, gpu_busy=gpu_busy, silence_s=IDLE * 0.032,
+                         listen_s=kw.get('listen_s', IDLE * 0.032))
 
     async def events(self, *evs):
         for e in evs:
             self.ep.script.append([e])
-            await self.session.on_audio(FRAME)
+            await self.s.on_audio(FRAME)
 
-    async def utter(self):
-        await self.events(("utterance", b"\x01" * 2048))
+    async def say(self, *texts):
+        """Patron konuşur: her söz ayrı bir duraksamayla biter."""
+        for t in texts:
+            self.heard.append(t)
+            await self.events(("speech_start", None), ("utterance", b"\x01" * 2048))
 
-    def types(self):
-        return [m["type"] if m["type"] != "state" else f"state:{m['state']}" for m in self.sent]
+    async def quiet(self, frames=IDLE):
+        for _ in range(frames):
+            await self.s.on_audio(FRAME)
 
-    def audios(self):
-        return [m for m in self.sent if m["type"] == "audio"]
+    async def played(self):
+        """Tarayıcı kuyruktaki tüm sesleri çalıp bitirdi."""
+        for m in [m for m in self.sent if m["type"] == "audio"]:
+            await self.s.on_message({"type": "playback", "event": "ended", "id": m["id"]})
 
-    async def end_all(self):
-        for a in self.audios():
-            await self.session.on_message({"type": "playback", "event": "ended", "id": a["id"]})
+    async def done(self):
+        await self.s.drain()
+        await self.played()
+
+    def of(self, kind):
+        return [m for m in self.sent if m["type"] == kind]
+
+    def spoken(self):
+        return [m["text"] for m in self.of("audio")]
+
+    def states(self):
+        return [m["state"] for m in self.of("state")]
+
+    def cues(self):
+        return [m["name"] for m in self.of("cue")]
 
 
-async def test_happy_path():
+# ---- uyku ve uyandırma ----
+
+
+async def test_asleep_ignores_speech_without_wake_word():
     h = Harness()
-    await h.events(("speech_start", None))
-    await h.utter()
-    await h.session.drain()
-    assert h.types()[:6] == [
-        "state:hearing", "transcript", "state:thinking", "status", "state:speaking", "audio",
-    ]
-    auds = h.audios()
-    assert [a["id"] for a in auds] == [1, 2]
-    assert [a["text"] for a in auds] == ["Bir.", "İki."]
-    assert base64.b64decode(auds[0]["wav_b64"]) == b"WAV:Bir."
-    assert h.ep.speaking_calls[-1] is True
-    await h.end_all()
-    assert h.sent[-1] == {"type": "state", "state": "listening"}
-    assert h.ep.speaking_calls[-1] is False
-    assert h.ep.deaf_marks == 1
+    await h.say("merhaba nasılsın", "Ah!")
+    assert h.agent.calls == [] and h.of("transcript") == [] and h.s.mode == "sleep"
+    assert "hearing" not in h.states()
 
 
-async def test_not_listening_until_all_played():
+async def test_wake_word_starts_listening_with_cue():
     h = Harness()
-    await h.utter()
-    await h.session.drain()
-    first = h.audios()[0]["id"]
-    await h.session.on_message({"type": "playback", "event": "ended", "id": first})
-    assert h.session.state == "speaking"
+    await h.say("Ultron")
+    assert h.s.mode == "dictate" and h.s.state == "listening"
+    assert h.cues() == ["wake"]
 
 
-async def test_barge_in_stops_and_notes():
-    h = Harness(replies=[["Bir. ", "<BLOCK>", "Üç."], ["Tamam."]], transcripts=["anlat", "dur artık"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    assert h.session.state == "speaking"
-    task = h.session._reply_task
-    await h.events(("barge_in", None))
-    assert {"type": "stop"} in h.sent
-    assert task.cancelled()
-    assert h.ep.speaking_calls[-1] is False
-    await h.utter()
-    await h.session.drain()
-    assert h.reply_calls[-1] == {"text": "dur artık", "interrupted_after": "Bir."}
-    assert [a["text"] for a in h.audios()] == ["Bir.", "Tamam."]
-
-
-async def test_interrupt_note_used_once():
-    h = Harness(replies=[["Bir. ", "<BLOCK>"], ["Tamam."], ["Peki."]],
-                transcripts=["anlat", "dur artık", "devam"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    await h.events(("barge_in", None))
-    await h.utter()
-    await h.session.drain()
-    await h.end_all()
-    await h.utter()
-    await h.session.drain()
-    assert h.reply_calls[-1]["interrupted_after"] is None
-
-
-async def test_echo_utterance_dropped():
-    h = Harness(replies=[["Buradayım, Patron. ", "<BLOCK>"]],
-                transcripts=["anlat", "buradayım patron"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    await h.events(("barge_in", None))
-    await h.utter()
-    await h.session.drain()
-    assert len(h.reply_calls) == 1
-    assert h.session.state == "listening"
-
-
-async def test_echo_while_speaking_ignored():
-    h = Harness(replies=[["Buradayım, Patron. ", "Sistemler çevrimiçi."]],
-                transcripts=["anlat", "sistemler çevrimiçi"])
-    await h.utter()
-    await h.session.drain()
-    await h.utter()
-    assert len(h.reply_calls) == 1
-    assert h.session.state == "speaking"
-
-
-async def test_new_utterance_while_thinking():
-    h = Harness(replies=[["<BLOCK>", "Eski."], ["Yeni."]], transcripts=["bir", "iki"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    assert h.session.state == "thinking"
-    first = h.session._reply_task
-    await h.utter()
-    await h.session.drain()
-    assert first.cancelled()
-    assert [a["text"] for a in h.audios()] == ["Yeni."]
-
-
-async def test_markdown_not_spoken():
-    h = Harness(replies=[["**Tamam** 🔴."]])
-    await h.utter()
-    await h.session.drain()
-    assert h.synth_calls == ["Tamam."]
-
-
-async def test_core_down_fallback():
-    h = Harness(core_fail=True)
-    await h.utter()
-    await h.session.drain()
-    auds = h.audios()
-    assert len(auds) == 1
-    assert base64.b64decode(auds[0]["wav_b64"]) == FALLBACK
-    statuses = [m for m in h.sent if m["type"] == "status"]
-    assert statuses[-1]["core"] is False
-    await h.end_all()
-    assert h.session.state == "listening"
-
-
-async def test_tts_down_caption():
-    h = Harness(synth_fail=True, replies=[["Bir. ", "İki."]])
-    await h.utter()
-    await h.session.drain()
-    caps = [m["text"] for m in h.sent if m["type"] == "caption"]
-    assert caps == ["Bir.", "İki."]
-    assert h.audios() == []
-    statuses = [m for m in h.sent if m["type"] == "status"]
-    assert statuses[-1]["tts"] is False
-    assert h.session.state == "listening"
-
-
-async def test_empty_transcript_returns_to_listening():
-    h = Harness(transcripts=[""])
-    await h.events(("speech_start", None))
-    await h.utter()
-    await h.session.drain()
-    assert h.reply_calls == []
-    assert h.session.state == "listening"
-
-
-async def test_hello_sends_status():
+async def test_hello_reports_state_and_status():
     h = Harness()
-    await h.session.on_message({"type": "hello"})
-    assert h.sent[-1]["type"] == "status"
-    assert set(h.sent[-1]) == {"type", "core", "tts", "gpu_busy"}
+    await h.s.on_message({"type": "hello"})
+    assert {"type": "state", "state": "sleep"} in h.sent
+    assert h.of("status")[0] == {"type": "status", "core": True, "tts": True, "gpu_busy": False}
 
 
-async def test_close_cancels_reply():
-    h = Harness(replies=[["<BLOCK>"]])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    task = h.session._reply_task
-    await h.session.close()
-    assert task.cancelled()
+# ---- dikte: HADİ ve sessizlik ----
 
 
-# ---- Son inceleme düzeltmeleri ----
+async def test_dictation_collects_until_hadi():
+    h = Harness(runs=[[T("Tamam.")]])
+    await h.say("Ultron", "config dosyasını yaz", "içine binance koy")
+    assert h.agent.calls == []
+    assert h.of("dictation")[-1]["text"] == "config dosyasını yaz içine binance koy"
+    await h.say("Hadi.")
+    await h.done()
+    assert [c["text"] for c in h.agent.calls] == ["config dosyasını yaz içine binance koy"]
+    assert h.of("transcript") == [{"type": "transcript", "text": "config dosyasını yaz içine binance koy"}]
+    assert h.cues() == ["wake", "go"]
 
 
-async def test_unexpected_error_falls_back():
+async def test_wake_and_request_in_one_breath():
+    h = Harness(runs=[[T("On dört otuz.")]])
+    await h.say("Ultron saat kaç hadi")
+    await h.done()
+    assert h.agent.calls[0]["text"] == "saat kaç"
+
+
+async def test_silence_submits_what_was_said():
+    h = Harness(runs=[[T("Rapor hazır.")]])
+    await h.say("Ultron", "durum raporu ver")
+    await h.quiet(IDLE - 1)
+    assert h.agent.calls == []
+    await h.quiet(1)
+    await h.done()
+    assert h.agent.calls[0]["text"] == "durum raporu ver"
+
+
+async def test_silence_with_nothing_said_goes_back_to_sleep():
     h = Harness()
-
-    async def broken(gw, text, interrupted_after=None):
-        raise RuntimeError("beklenmedik")
-        yield  # pragma: no cover
-
-    h.session._reply_stream = broken
-    await h.utter()
-    await h.session.drain()
-    assert base64.b64decode(h.audios()[0]["wav_b64"]) == FALLBACK
-    await h.end_all()
-    assert h.session.state == "listening"
+    await h.say("Ultron")
+    await h.quiet()
+    assert h.s.mode == "sleep" and h.s.state == "sleep" and h.agent.calls == []
+    assert h.cues() == ["wake", "sleep"]
 
 
-async def test_fallback_also_captioned():
-    h = Harness(core_fail=True)
-    await h.utter()
-    await h.session.drain()
-    assert {"type": "caption", "text": "Çekirdeğe ulaşamıyorum, Patron."} in h.sent
+async def test_speech_resets_the_silence_timer():
+    h = Harness(runs=[[T("Tamam.")]])
+    await h.say("Ultron", "bir")
+    await h.quiet(IDLE - 2)
+    await h.say("iki")
+    await h.quiet(IDLE - 2)
+    assert h.agent.calls == []
 
 
-async def test_speech_start_while_thinking_cancels_and_skips_echo_check():
-    h = Harness(replies=[["<BLOCK>", "Eski."], ["Yeni."]], transcripts=["bir", "eski"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    first = h.session._reply_task
-    await h.events(("speech_start", None))
-    assert first.cancelled()
-    assert h.session.state == "hearing"
-    await h.utter()
-    await h.session.drain()
-    assert [c["text"] for c in h.reply_calls] == ["bir", "eski"]
-    assert [a["text"] for a in h.audios()] == ["Yeni."]
-
-
-async def test_stop_sent_before_new_transcript_when_reply_running():
-    h = Harness(replies=[["<BLOCK>"], ["Yeni."]], transcripts=["bir", "iki"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    n = len(h.sent)
-    h.session._ep.script.append([("utterance", b"\x01" * 2048)])
-    await h.session.on_audio(FRAME)
-    later = [m["type"] for m in h.sent[n:]]
-    assert later.index("stop") < later.index("transcript")
-
-
-async def test_echo_drop_clears_interrupt_note():
-    h = Harness(replies=[["Buradayım, Patron. ", "<BLOCK>"], ["Tamam."]],
-                transcripts=["anlat", "buradayım patron", "saat kaç"])
-    await h.utter()
-    await asyncio.sleep(0.01)
-    await h.events(("barge_in", None))
-    await h.utter()  # yankı, atılır
-    await h.utter()
-    await h.session.drain()
-    assert h.reply_calls[-1] == {"text": "saat kaç", "interrupted_after": None}
-
-
-async def test_deaf_mark_only_when_finished():
+async def test_cancel_clears_dictation_and_sleeps():
     h = Harness()
-    await h.utter()
-    await h.session.drain()
-    await h.end_all()
-    assert h.ep.deaf_marks == 1
+    await h.say("Ultron", "şunu yaz", "İptal.")
+    assert h.s.mode == "sleep" and h.agent.calls == []
+    assert h.of("dictation")[-1]["text"] == "" and "cancel" in h.cues()
 
-# ---- HUD ölçümleri ----
+
+async def test_hadi_inside_sentence_is_not_a_command():
+    h = Harness()
+    await h.say("Ultron", "hadi bakalım önce şunu konuşalım")
+    assert h.agent.calls == [] and h.s.mode == "dictate"
+
+
+# ---- cevap ve seslendirme ----
+
+
+async def test_reply_spoken_sentence_by_sentence_then_listens():
+    h = Harness(runs=[[T("Bir. "), T("İki.")]])
+    await h.say("Ultron", "say", "hadi")
+    await h.s.drain()
+    assert h.spoken() == ["Bir.", "İki."]
+    assert base64.b64decode(h.of("audio")[0]["wav_b64"]) == b"WAV:Bir."
+    assert h.s.state == "speaking"
+    await h.played()
+    assert h.s.mode == "dictate" and h.s.state == "listening"
+    assert h.ep.deaf_marks == 1 and h.ep.speaking[-1] is False
+
+
+async def test_follow_up_needs_no_wake_word():
+    h = Harness(runs=[[T("Bir.")], [T("İki.")]])
+    await h.say("Ultron", "ilk soru", "hadi")
+    await h.done()
+    await h.say("ikinci soru", "hadi")
+    await h.done()
+    assert [c["text"] for c in h.agent.calls] == ["ilk soru", "ikinci soru"]
 
 
 async def test_metrics_sent_once_after_first_audio():
-    h = Harness(replies=[["Bir. ", "İki. ", "Üç."]])
-    await h.utter()
-    await h.session.drain()
-    metrics = [m for m in h.sent if m["type"] == "metrics"]
-    assert len(metrics) == 1
-    m = metrics[0]
+    h = Harness(runs=[[T("Bir. İki. Üç.")]])
+    await h.say("Ultron", "say", "hadi")
+    await h.done()
+    assert len(h.of("metrics")) == 1
+    m = h.of("metrics")[0]
     assert m["stt_ms"] >= 0 and m["first_audio_ms"] >= 0
-    first_audio = next(i for i, x in enumerate(h.sent) if x["type"] == "audio")
-    assert h.sent.index(m) == first_audio + 1
 
 
-async def test_no_metrics_when_echo_dropped():
-    h = Harness(transcripts=[""])
-    await h.utter()
-    await h.session.drain()
-    assert not [m for m in h.sent if m["type"] == "metrics"]
+async def test_tts_failure_sends_caption_instead():
+    h = Harness(runs=[[T("Merhaba.")]], synth_fail=True)
+    await h.say("Ultron", "selam", "hadi")
+    await h.done()
+    assert {"type": "caption", "text": "Merhaba."} in h.sent and h.of("audio") == []
+    assert h.of("status")[-1]["tts"] is False and h.s.state == "listening"
+
+
+async def test_core_unavailable_plays_fallback():
+    h = Harness(agent_fail=CoreUnavailable("down"))
+    await h.say("Ultron", "selam", "hadi")
+    await h.s.drain()
+    assert base64.b64decode(h.of("audio")[0]["wav_b64"]) == FALLBACK
+    assert {"type": "caption", "text": FALLBACK_TEXT} in h.sent
+    assert h.of("status")[-1]["core"] is False
+    await h.played()
+    assert h.s.mode == "dictate"
+
+
+# ---- çalışma: gürültü kesmez, ULTRON dur keser ----
+
+
+async def test_noise_and_talk_during_work_do_not_cancel():
+    h = Harness(runs=[["<BLOCK>", T("Bitti.")]])
+    await h.say("Ultron", "uzun bir iş", "hadi")
+    await asyncio.sleep(0.01)
+    await h.say("öhö öhö", "televizyonda maç var")
+    assert h.agent.aborts == 0 and not h.s._run_task.done() and h.s.mode == "work"
+    h.agent.block.set()
+    await h.done()
+    assert h.spoken() == ["Bitti."]
+
+
+async def test_ultron_dur_aborts_work():
+    h = Harness(runs=[["<BLOCK>", T("Bitti.")]])
+    await h.say("Ultron", "uzun bir iş", "hadi")
+    await asyncio.sleep(0.01)
+    task = h.s._run_task
+    await h.say("ULTRONDUR")
+    assert h.agent.aborts == 1 and task.cancelled()
+    assert h.spoken() == [STOPPED_TEXT] and h.s.mode == "dictate"
+    assert h.of("work")[-1]["active"] is False
+
+
+async def test_wake_word_without_stop_keeps_working():
+    h = Harness(runs=[["<BLOCK>", T("Bitti.")]])
+    await h.say("Ultron", "uzun bir iş", "hadi")
+    await asyncio.sleep(0.01)
+    await h.say("Ultron ne yapıyorsun")
+    assert h.agent.aborts == 0 and not h.s._run_task.done()
+    assert h.spoken() == [BUSY_TEXT]
+
+
+async def test_tool_calls_become_activity_lines():
+    h = Harness(runs=[[*tool("c1", "write", {"path": "C:/x/Projeler/bot/config.json"}), *tool("c2", "exec", {"command": "python bot.py"}, ok=False), T("Yazdım.")]])
+    await h.say("Ultron", "config yaz", "hadi")
+    await h.done()
+    acts = h.of("activity")
+    assert [(a["id"], a["phase"], a["label"], a["who"]) for a in acts] == [
+        ("c1", "start", "yazıyor", "YEREL"), ("c1", "end", "yazdı", "YEREL"),
+        ("c2", "start", "çalıştırıyor", "YEREL"), ("c2", "end", "HATA", "YEREL"),
+    ]
+    assert acts[0]["target"] == "bot/config.json"
+    work = h.of("work")
+    assert work[0] == {"type": "work", "active": True, "who": "YEREL"}
+    assert {"type": "work", "folder": "…\\Projeler\\bot"} in work
+    assert work[-1]["active"] is False
+    assert "working" in h.states()
+
+
+# ---- dürüstlük denetimi ve yardımcı ----
+
+
+async def test_claim_without_action_is_retried_then_helper_is_offered():
+    h = Harness(runs=[[T("Config dosyasını oluşturuyorum.")], [T("Hemen yazıyorum.")]])
+    await h.say("Ultron", "config dosyası oluştur", "hadi")
+    await h.done()
+    assert [c["helper"] for c in h.agent.calls] == [False, False]
+    assert h.agent.calls[1]["text"] == "config dosyası oluştur"
+    assert any("araç" in n for n in h.agent.calls[1]["notes"])
+    assert [a["label"] for a in h.of("activity")] == ["İŞLEM YOK", "İŞLEM YOK"]
+    assert h.spoken()[-1] == ASK_HELPER_TEXT and h.s.mode == "confirm" and h.cues()[-1] == "ask"
+    assert h.s.state == "asking"  # ekranda "evet / hayır" beklendiği görünür
+
+
+async def test_retry_that_really_works_needs_no_helper():
+    h = Harness(runs=[[T("Config dosyasını oluşturuyorum.")], [*tool(), T("Dosyayı yazdım.")]])
+    await h.say("Ultron", "config dosyası oluştur", "hadi")
+    await h.done()
+    assert ASK_HELPER_TEXT not in h.spoken() and h.s.mode == "dictate"
+
+
+async def test_plain_chat_is_never_questioned():
+    h = Harness(runs=[[T("Hava güneşli, Patron.")]])
+    await h.say("Ultron", "hava nasıl", "hadi")
+    await h.done()
+    assert len(h.agent.calls) == 1 and h.s.mode == "dictate"
+
+
+async def test_admitted_failure_offers_helper():
+    h = Harness(runs=[[*tool(ok=False), T("Bunu yapamıyorum, Patron.")]])
+    await h.say("Ultron", "model eğit", "hadi")
+    await h.done()
+    assert len(h.agent.calls) == 1 and h.spoken()[-1] == ASK_HELPER_TEXT and h.s.mode == "confirm"
+
+
+async def test_yes_hands_the_task_to_the_helper():
+    h = Harness(runs=[[T("Bunu yapamıyorum.")], [*tool("h1"), T("Bot hazır.")]])
+    await h.say("Ultron", "binance botu yaz", "hadi")
+    await h.done()
+    await h.say("Evet, ver.")
+    await h.done()
+    assert h.agent.calls[1] == {"text": "binance botu yaz", "helper": True, "notes": []}
+    assert h.of("activity")[-1]["who"] == "YARDIMCI"
+    assert {"type": "work", "active": True, "who": "YARDIMCI"} in h.sent
+    assert h.spoken()[-1] == "Bot hazır." and h.s.mode == "dictate"
+
+
+async def test_no_keeps_the_task_local():
+    h = Harness(runs=[[T("Bunu yapamıyorum.")]])
+    await h.say("Ultron", "binance botu yaz", "hadi")
+    await h.done()
+    await h.say("Hayır, kalsın.")
+    await h.done()
+    assert len(h.agent.calls) == 1 and h.spoken()[-1] == DECLINED_TEXT and h.s.mode == "dictate"
+
+
+async def test_unclear_answer_is_treated_as_new_dictation():
+    h = Harness(runs=[[T("Bunu yapamıyorum.")]])
+    await h.say("Ultron", "binance botu yaz", "hadi")
+    await h.done()
+    await h.say("önce şunu söyle hava nasıl")
+    assert h.s.mode == "dictate" and h.of("dictation")[-1]["text"] == "önce şunu söyle hava nasıl"
+    assert len(h.agent.calls) == 1
+
+
+async def test_helper_command_delegates_the_last_task():
+    h = Harness(runs=[[*tool(), T("Yazdım.")], [*tool("h1"), T("Yardımcı bitirdi.")]])
+    await h.say("Ultron", "config dosyası oluştur", "hadi")
+    await h.done()
+    await h.say("Yardımcını çalıştır.", "hadi")
+    await h.done()
+    assert h.agent.calls[1]["helper"] is True and h.agent.calls[1]["text"] == "config dosyası oluştur"
+
+
+async def test_helper_command_with_its_own_task_text():
+    h = Harness(runs=[[T("Tamam.")]])
+    long = "bu işi yardımcıya ver binance için websocket bağlantısı kur ve verileri dosyaya kaydet"
+    await h.say("Ultron", long, "hadi")
+    await h.done()
+    assert h.agent.calls == [{"text": long, "helper": True, "notes": []}]
+
+
+async def test_helper_command_without_any_task_asks_what():
+    h = Harness()
+    await h.say("Ultron", "yardımcını çalıştır", "hadi")
+    await h.played()
+    assert h.agent.calls == [] and h.spoken() == [NO_TASK_TEXT] and h.s.mode == "dictate"
+
+
+async def test_helper_report_reaches_local_brain_as_note():
+    h = Harness(runs=[[T("Tamam.")], [*tool("h1"), T("Bot hazır, üç dosya yazdım.")], [T("Anladım.")]])
+    await h.say("Ultron", "bot yaz", "hadi")
+    await h.done()
+    await h.say("yardımcıya ver", "hadi")
+    await h.done()
+    await h.say("ne yaptı yardımcı", "hadi")
+    await h.done()
+    notes = h.agent.calls[2]["notes"]
+    assert h.agent.calls[2]["helper"] is False
+    assert any("Yardımcı" in n and "Bot hazır" in n for n in notes)
+
+
+async def test_helper_failure_is_said_out_loud():
+    h = Harness(runs=[[*tool(), T("Yazdım.")]])
+    await h.say("Ultron", "bot yaz", "hadi")
+    await h.done()
+    h.agent.fail = CoreUnavailable("nvidia down")
+    await h.say("yardımcını çalıştır", "hadi")
+    await h.done()
+    assert "Yardımcıya ulaşamadım, Patron." in h.spoken() and h.s.mode == "dictate"
+
+
+# ---- yankı ve söz kesme ----
+
+
+async def test_own_voice_is_not_taken_as_dictation():
+    h = Harness(runs=[[T("Buradayım, Patron.")]])
+    await h.say("Ultron", "orada mısın", "hadi")
+    await h.s.drain()
+    h.heard.append("buradayım patron")
+    await h.events(("barge_in", None), ("utterance", b"\x01" * 2048))
+    assert h.of("dictation")[-1]["text"] == ""
+
+
+async def test_barge_in_after_answer_stops_voice_and_listens():
+    h = Harness(runs=[[T("Uzun bir cevap veriyorum.")], [T("Peki.")]])
+    await h.say("Ultron", "anlat", "hadi")
+    await h.s.drain()
+    h.heard.append("tamam yeter şimdi şunu yap")
+    await h.events(("barge_in", None))
+    assert h.sent[-2] == {"type": "stop"} and h.s.state == "hearing"
+    await h.events(("utterance", b"\x01" * 2048))
+    assert h.of("dictation")[-1]["text"] == "tamam yeter şimdi şunu yap"
+    await h.say("hadi")
+    await h.done()
+    assert any("kesti" in n for n in h.agent.calls[1]["notes"])
+
+
+async def test_barge_in_during_work_only_silences_the_voice():
+    h = Harness(runs=[[T("Başlıyorum. "), "<BLOCK>", T("Bitti.")]])
+    await h.say("Ultron", "uzun iş", "hadi")
+    await asyncio.sleep(0.01)
+    h.heard.append("bir şey dedim")
+    await h.events(("barge_in", None), ("utterance", b"\x01" * 2048))
+    assert {"type": "stop"} in h.sent and h.agent.aborts == 0 and not h.s._run_task.done()
+
+
+# ---- komut onayı (sesle) ----
+
+EXEC = {"command": "python bot.py"}
+
+
+def approval_run():
+    return [AgentEvent("tool_start", call_id="c1", tool="exec", args=EXEC), AgentEvent("approval", call_id="a1", text="python bot.py"),
+            "<BLOCK>", AgentEvent("tool_end", call_id="c1", ok=True), T("Çalıştırdım.")]
+
+
+async def waiting_for_approval():
+    h = Harness(runs=[approval_run()])
+    await h.say("Ultron", "botu çalıştır", "hadi")
+    await asyncio.sleep(0.01)
+    await h.played()
+    return h
+
+
+async def test_command_needs_spoken_approval():
+    h = await waiting_for_approval()
+    assert h.s.mode == "approve" and h.s.state == "asking"
+    assert h.spoken() == [f"{APPROVE_ASK_TEXT} python bot.py"] and h.cues()[-1] == "ask"
+    assert h.of("activity")[-1]["label"] == "ONAY BEKLİYOR" and h.agent.resolved == []
+
+
+async def test_yes_allows_the_command_once():
+    h = await waiting_for_approval()
+    await h.say("Evet, çalıştır.")
+    assert h.agent.resolved == [("a1", True)]
+    await h.done()
+    assert h.spoken()[-1] == "Çalıştırdım." and h.s.mode == "dictate"
+    assert any(a["label"] == "izin verildi" for a in h.of("activity"))
+
+
+async def test_no_denies_the_command():
+    h = await waiting_for_approval()
+    await h.say("Hayır.")
+    assert h.agent.resolved == [("a1", False)]
+    await h.done()
+    assert any(a["label"] == "reddedildi" and a["ok"] is False for a in h.of("activity"))
+
+
+async def test_unclear_answer_asks_again():
+    h = await waiting_for_approval()
+    await h.say("bilmem ki")
+    assert h.agent.resolved == [] and h.s.mode == "approve" and h.spoken()[-1] == APPROVE_UNCLEAR_TEXT
+
+
+async def test_silence_denies_the_command():
+    h = await waiting_for_approval()
+    await h.quiet()
+    assert h.agent.resolved == [("a1", False)] and APPROVE_TIMEOUT_TEXT in h.spoken()
+
+
+async def test_ultron_dur_during_approval_denies_and_stops():
+    h = await waiting_for_approval()
+    await h.say("Ultron dur")
+    assert h.agent.resolved == [("a1", False)] and h.agent.aborts == 1
+    assert h.spoken()[-1] == STOPPED_TEXT and h.s.mode == "dictate"
+
+
+async def test_helper_notes_show_up_in_activity():
+    h = Harness(runs=[[*tool(), T("Yazdım.")], [AgentEvent("note", text="model-a cevap vermiyor, sıradaki deneniyor"), *tool("h1"), T("Bitti.")]])
+    await h.say("Ultron", "bot yaz", "hadi")
+    await h.done()
+    await h.say("yardımcını çalıştır", "hadi")
+    await h.done()
+    line = [a for a in h.of("activity") if a["label"] == "UYARI"][-1]
+    assert line["label"] == "UYARI" and line["who"] == "YARDIMCI" and "model-a" in line["target"] and line["ok"] is False
+
+
+async def test_helper_that_did_nothing_is_exposed():
+    h = Harness(runs=[[*tool(), T("Yazdım.")], [T("Bu iş zaten bitmiş, Patron. Bot çalıştırıldı.")], [T("Anladım.")]])
+    await h.say("Ultron", "bot yaz", "hadi")
+    await h.done()
+    await h.say("yardımcını çalıştır", "hadi")
+    await h.done()
+    line = h.of("activity")[-1]
+    assert line["label"] == "İŞLEM YOK" and line["who"] == "YARDIMCI" and line["ok"] is False
+    assert h.spoken()[-1] == HELPER_NO_ACTION_TEXT
+    await h.say("ne oldu", "hadi")
+    await h.done()
+    assert any("hiçbir araç" in n for n in h.agent.calls[2]["notes"])
+
+
+async def test_long_sentence_with_yes_word_does_not_approve_command():
+    h = await waiting_for_approval()
+    await h.say("tamam geliyorum bir dakika bekle çayı da getir")
+    assert h.agent.resolved == [] and h.s.mode == "approve" and h.spoken()[-1] == APPROVE_UNCLEAR_TEXT
+
+
+async def test_long_sentence_with_yes_word_does_not_send_task_to_helper():
+    h = Harness(runs=[[T("Bunu yapamıyorum.")]])
+    await h.say("Ultron", "binance botu yaz", "hadi")
+    await h.done()
+    await h.say("tamam ama önce şunu söyle bugün hava nasıl olacak")
+    assert len(h.agent.calls) == 1 and h.s.mode == "dictate"
+
+
+async def test_short_silence_submits_but_long_wait_keeps_listening():
+    h = Harness(runs=[[T("Tamam.")]], listen_s=40 * 0.032)  # söz bitince 10 çerçeve, boşken 40 çerçeve
+    await h.say("Ultron")
+    await h.quiet(IDLE + 5)
+    assert h.s.mode == "dictate"  # hiçbir şey söylenmedi: kısa sessizlik uyutmaz
+    await h.say("saat kaç")
+    await h.quiet(IDLE)
+    await h.done()
+    assert h.agent.calls[0]["text"] == "saat kaç"  # HADİ demeden, kısa sessizlikle gitti
+    await h.quiet(IDLE + 5)
+    assert h.s.mode == "dictate"
+    await h.quiet(40)
+    assert h.s.mode == "sleep"

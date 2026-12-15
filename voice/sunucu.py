@@ -31,12 +31,23 @@ class _Runtime:
     """Gerçek bileşenler: sunucu açılırken bir kez yüklenir."""
 
     def __init__(self) -> None:
-        from voice import beyin, efekt, stt, tts
+        from voice import ayar, beyin, efekt, gecit, stt, tts
 
-        self.beyin, self.tts = beyin, tts
+        self.tts = tts
+        self.cfg = ayar.load()
         self.gw = beyin.load_gateway()
         self.settings = efekt.load_settings()
-        log.info("yazıya çevirme modeli yükleniyor (CPU)…")
+        self.gateway = gecit.Gateway(self.gw.ws_url, self.gw.token)
+        self.agent = gecit.GatewayAgent(
+            self.gateway,
+            folder=self.cfg["calisma_klasoru"],
+            helper_models=self.cfg["yardimci_modeller"],
+            memo_path=Path(__file__).with_name(".yardimci_son"),
+        )
+        from voice import klasor
+
+        klasor.cleanup_daily(self.cfg["calisma_klasoru"])
+        log.info("konuşma tanıma modeli yükleniyor…")
         self.transcriber = stt.Transcriber()
         self.fallback = b""
 
@@ -47,8 +58,9 @@ class _Runtime:
             self.fallback = await self.tts.synthesize(FALLBACK_TEXT, self.settings)
         except self.tts.TTSUnavailable as e:
             log.warning("yedek ses üretilemedi: %s", e)
-        ok = await self.beyin.ping(self.gw)
+        ok = await self.agent.ping()
         log.info("çekirdek (OpenClaw): %s", "çevrimiçi" if ok else "ÇEVRİMDIŞI")
+        log.info("çalışma klasörü: %s | sessizlik: %s sn", self.cfg["calisma_klasoru"], self.cfg["sessizlik_sn"])
 
     def session(self, send):
         from voice.oturum import Session
@@ -58,12 +70,16 @@ class _Runtime:
             send,
             endpointer=Endpointer(),
             transcribe=self.transcriber.transcribe,
-            reply_stream=self.beyin.stream_reply,
+            agent=self.agent,
             synthesize=self.tts.synthesize,
-            gw=self.gw,
             settings=self.settings,
             fallback_wav=self.fallback,
+            silence_s=self.cfg["sessizlik_sn"],
+            listen_s=self.cfg["dinleme_sn"],
         )
+
+    async def close(self) -> None:
+        await self.gateway.close()
 
 
 async def _telemetry_pump(send, fn, interval: float) -> None:
@@ -103,7 +119,10 @@ def create_app(
 
             state["telemetry"] = telemetri.snapshot
             state["model"] = telemetri.model_name()
+            state["runtime"] = rt
         yield
+        if state.get("runtime") is not None:
+            await state["runtime"].close()
 
     async def index(request):
         return FileResponse(WEB / "index.html")
@@ -166,6 +185,7 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s.%(msecs)03d %(name)s %(message)s", datefmt="%H:%M:%S"
     )
+    logging.getLogger("faster_whisper").setLevel(logging.WARNING)  # her söz için satır basmasın
     uvicorn.run(create_app(), host=HOST, port=PORT, log_level="warning", ws_max_size=32 * 1024 * 1024)
 
 

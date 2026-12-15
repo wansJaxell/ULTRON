@@ -118,6 +118,15 @@ function onMessage(ev) {
       $("cap-you").textContent = m.text;
       $("cap-ultron").textContent = "";
       break;
+    case "dictation": // dikte sürerken duyulan söz canlı görünür
+      $("cap-you").textContent = m.text ? `${m.text} ▍` : "";
+      break;
+    case "activity":
+      hud.onActivity(m);
+      break;
+    case "work":
+      hud.onWork(m);
+      break;
     case "audio":
       enqueue(m.id, m.text, m.wav_b64);
       break;
@@ -149,8 +158,7 @@ function connect() {
   ws.onopen = () => {
     wsDown = false;
     renderAlerts();
-    sendJSON({ type: "hello" });
-    setState("listening");
+    sendJSON({ type: "hello" }); // sunucu güncel durumu (uyku/dinleme…) yollar
   };
   ws.onmessage = onMessage;
   ws.onclose = () => {

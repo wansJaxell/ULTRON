@@ -1,0 +1,4 @@
+# İsteğe bağlı: konuşma tanımayı NVIDIA ekran kartında çalıştırır (large-v3-turbo, ~1,1 GB VRAM).
+# Kurulmazsa ULTRON kendiliğinden CPU'daki küçük modele döner.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

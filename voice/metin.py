@@ -9,6 +9,9 @@ _URL = re.compile(r"https?://\S+")
 _LINE_MARK = re.compile(r"^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)", re.M)
 _EMPH = re.compile(r"[*_`~#]")
 _SPACE = re.compile(r"\s+")
+# Dosya yolları sesli okunmaz: yalnızca son parça (dosya ya da klasör adı) kalır.
+_WIN_PATH = re.compile(r"[A-Za-z]:\\(?:[^\\\n\"'<>|]+\\)*([^\\\s\"'<>|]*)")
+_UNIX_PATH = re.compile(r"(?<![\w/])/(?:[\w.\-]+/)+([\w.\-]+)")
 _SPACE_BEFORE_PUNCT = re.compile(r"\s+([.,!?…:;])")
 
 
@@ -26,6 +29,8 @@ def clean_for_speech(text: str) -> str:
     t = _CODE_BLOCK.sub(" ", text)
     t = _LINK.sub(r"\1", t)
     t = _URL.sub(" ", t)
+    t = _WIN_PATH.sub(r"\1", t)
+    t = _UNIX_PATH.sub(r"\1", t)
     t = _LINE_MARK.sub(" ", t)
     t = _EMPH.sub("", t)
     t = _strip_symbols(t)

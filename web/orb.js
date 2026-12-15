@@ -13,6 +13,9 @@ const STATES = {
   hearing: { speed: 1.4, bloom: 1.45, red: 0.3, scan: 1.3 },
   thinking: { speed: 4.0, bloom: 1.85, red: 0.6, scan: 3.5 },
   speaking: { speed: 1.6, bloom: 1.6, red: 0.45, scan: 1.5 },
+  sleep: { speed: 0.3, bloom: 0.75, red: 0.12, scan: 0.25 },
+  working: { speed: 2.8, bloom: 1.7, red: 0.55, scan: 2.6 },
+  asking: { speed: 1.2, bloom: 1.5, red: 0.5, scan: 1.2 },
 };
 
 export function createOrb(container) {
@@ -343,8 +346,8 @@ export function createOrb(container) {
   orbGroup.add(scan1, scan2);
 
   // Hâl ve seviye
-  let state = "listening";
-  const cur = { ...STATES.listening };
+  let state = "sleep";
+  const cur = { ...STATES.sleep };
   let levelTarget = 0;
   let level = 0;
   let scanPhase1 = 0;
@@ -419,17 +422,17 @@ export function createOrb(container) {
     const s1 = Math.sqrt(Math.max(0, R1 * R1 - y1 * y1)) / R1;
     scan1.position.y = y1;
     scan1.scale.set(s1, s1, 1);
-    scan1.material.opacity = (0.2 + (state === "thinking" ? 0.25 : 0)) * s1;
+    scan1.material.opacity = (0.2 + ((state === "thinking" || state === "working") ? 0.25 : 0)) * s1;
     const y2 = Math.sin(scanPhase2 + 2) * R3;
     const s2 = Math.sqrt(Math.max(0, R3 * R3 - y2 * y2)) / R3;
     scan2.position.y = y2;
     scan2.scale.set(s2, s2, 1);
-    scan2.material.opacity = (0.15 + (state === "thinking" ? 0.2 : 0)) * s2;
+    scan2.material.opacity = (0.15 + ((state === "thinking" || state === "working") ? 0.2 : 0)) * s2;
 
     dustPoints.rotation.y += 0.0002 * sp;
 
     orbitGroup.rotation.y += 0.0025 * sp;
-    const thinking = state === "thinking" ? 1 : 0;
+    const thinking = (state === "thinking" || state === "working") ? 1 : 0;
     for (const ring of orbits) {
       const u = ring.userData;
       const a = t * u.speed * u.dir * (0.5 + sp * 0.5) + u.phase;
@@ -443,7 +446,7 @@ export function createOrb(container) {
     flickerTimer += dt;
     if (flickerTimer > 0.1) {
       flickerTimer = 0;
-      for (const p of panelGroup.children) if (Math.random() > (state === "thinking" ? 0.85 : 0.95)) p.visible = !p.visible;
+      for (const p of panelGroup.children) if (Math.random() > ((state === "thinking" || state === "working") ? 0.85 : 0.95)) p.visible = !p.visible;
     }
 
     bloom.strength = cur.bloom + Math.sin(t * 0.8) * 0.2 + speakLevel * 1.2;

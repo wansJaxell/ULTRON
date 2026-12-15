@@ -85,3 +85,15 @@ def test_is_echo_topical_followup_kept():
 
 def test_is_echo_single_word_exact():
     assert is_echo("çevrimiçi", SPOKEN)
+
+# ---- Dosya yolları sesli okunmaz ----
+
+
+def test_clean_shortens_windows_paths():
+    text = r"İşlem C:\Users\Aykut\Desktop\Githup Projeler\ULTRON-isleri\Sesli Bot içinde tamamlandı."
+    assert clean_for_speech(text) == "İşlem Sesli Bot içinde tamamlandı."
+
+
+def test_clean_shortens_unix_paths_but_keeps_plain_words():
+    assert clean_for_speech("Dosya /home/aykut/projeler/bot/config.json içinde.") == "Dosya config.json içinde."
+    assert clean_for_speech("Alış/satış farkı yüzde bir ve/veya iki.") == "Alış/satış farkı yüzde bir ve/veya iki."

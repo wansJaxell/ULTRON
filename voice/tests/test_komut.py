@@ -1,0 +1,80 @@
+"""Sesli komutlar: uyandırma kelimesi, HADİ, dur, iptal, yardımcı, evet/hayır."""
+import pytest
+
+from voice.komut import find_wake, helper_command, is_cancel, is_stop, split_go, yes_no
+
+
+@pytest.mark.parametrize("text,rest", [
+    ("Ultron", ""),
+    ("ULTRON, bana bir dosya oluştur.", "bana bir dosya oluştur."),
+    ("Hey Ultron saat kaç?", "saat kaç?"),
+    ("ULTRONDUR", "dur"),
+    ("Ultron'u çağır", "çağır"),
+    ("Altron, dinle", "dinle"),
+    ("ultran bak", "bak"),
+    ("Ultronn devam et", "devam et"),
+])
+def test_wake_found(text, rest):
+    assert find_wake(text) == (True, rest)
+
+
+@pytest.mark.parametrize("text", ["", "Bugün hava güzel.", "ultra hızlı bir araba", "oturun lütfen", "sultan geldi", "Elton John"])
+def test_wake_not_found(text):
+    assert find_wake(text) == (False, text)
+
+
+@pytest.mark.parametrize("text,out", [
+    ("Hadi.", ("", True)),
+    ("HADİ", ("", True)),
+    ("config dosyasını yaz, hadi", ("config dosyasını yaz,", True)),
+    ("Projeye devam et haydi!", ("Projeye devam et", True)),
+    ("hadi bakalım önce şunu konuşalım", ("hadi bakalım önce şunu konuşalım", False)),
+    ("Hadise konserine gidelim", ("Hadise konserine gidelim", False)),
+    ("", ("", False)),
+])
+def test_split_go(text, out):
+    assert split_go(text) == out
+
+
+@pytest.mark.parametrize("text", ["dur", "Dur!", "durdur şunu", "tamam dur", "iptal et", "kes artık", "sus"])
+def test_is_stop(text):
+    assert is_stop(text)
+
+
+@pytest.mark.parametrize("text", ["", "durum raporu ver", "kesinlikle devam et", "şunu da ekle", "duruma bak"])
+def test_is_not_stop(text):
+    assert not is_stop(text)
+
+
+def test_is_cancel():
+    assert is_cancel("İptal.") and is_cancel("vazgeç") and is_cancel("boş ver")
+    assert not is_cancel("iptal etme sakın devam et şunu yaz") and not is_cancel("")
+
+
+@pytest.mark.parametrize("text", [
+    "Yardımcını çalıştır.", "Bu işi yardımcıya ver", "yardımcıyla yap şunu", "Yardımcı yapsın",
+    "yardımcına devret", "Yardımcıyı kullan", "yardımcıya sor",
+])
+def test_helper_command(text):
+    assert helper_command(text)
+
+
+@pytest.mark.parametrize("text", ["", "bana yardımcı ol", "yardım et", "yardımcı kim", "çalıştır şunu",
+                                  "ne yaptı yardımcı", "yardımcı ne durumda", "yardımcı işi bitirdi mi"])
+def test_not_helper_command(text):
+    assert not helper_command(text)
+
+
+@pytest.mark.parametrize("text,out", [
+    ("Evet, yardımcıya ver", True), ("olur", True), ("Tamam ver", True), ("aynen", True),
+    ("Hayır", False), ("yok kalsın", False), ("gerek yok", False), ("verme", False), ("istemiyorum", False),
+    ("bilmem ki", None), ("", None), ("Hayır evet değil", False),
+])
+def test_yes_no(text, out):
+    assert yes_no(text) is out
+
+
+def test_yes_must_be_a_short_answer():
+    assert yes_no("evet çalıştır") is True
+    assert yes_no("tamam geliyorum bir dakika bekle çayı da getir") is None
+    assert yes_no("hayır hayır sakın çalıştırma onu şimdi bekle biraz") is False  # hayır her uzunlukta geçerli

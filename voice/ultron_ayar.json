@@ -1,0 +1,10 @@
+{
+  "sessizlik_sn": 3,
+  "dinleme_sn": 30,
+  "calisma_klasoru": "~/ULTRON-isleri",
+  "yardimci_modeller": [
+    "nvidia-yardimci/qwen/qwen4-35b-a3b",
+    "nvidia-yardimci/nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia-yardimci/nvidia/nemotron-3.5-lightning-30b-a3b"
+  ]
+}
