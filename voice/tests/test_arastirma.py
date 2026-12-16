@@ -145,3 +145,13 @@ async def test_failed_summary_falls_back_to_gap_message(tmp_path):
     gw, r = make(tmp_path, [[partial]], synthesize=synth)
     said = "".join(e.text for e in await collect(r) if e.kind == "text")
     assert "kaynaklı bir bulgu çıkmadı" in said
+
+
+
+async def test_report_is_handed_to_the_vault(tmp_path):
+    seen = []
+    gw = FakeGw([[DONE]])
+    r = Researcher(gw, folder=str(tmp_path), models=lambda: ["nv/a/bir"], poll_s=0.001,
+                   today=lambda: date(2026, 12, 16), on_report=seen.append)
+    await collect(r)
+    assert seen == [report_path(str(tmp_path), "Türkiye'de elektrikli araç satışları", date(2026, 12, 16))]

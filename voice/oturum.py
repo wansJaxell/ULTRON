@@ -27,11 +27,13 @@ from voice.komut import (
     is_cancel,
     is_stop,
     jobs_query,
+    note_request,
     research_request,
     research_topic,
     split_go,
     stop_job,
     strip_wake,
+    vault_query,
     yes_no,
 )
 from voice.metin import SentenceSplitter, is_echo
@@ -56,6 +58,8 @@ BG_STARTED_TEXT = "Başladım, bitince haber vereceğim, Patron."
 BG_FULL_TEXT = "Arka planda zaten iki iş çalışıyor, Patron. Birinin bitmesini bekle."
 BG_NONE_TEXT = "Arka planda iş yok, Patron."
 GPU_FREE_TEXT = "Patron, ekran kartı boşaldı."
+NOTE_DONE_TEXT = "Not aldım, Patron."
+NOTE_FAIL_TEXT = "Notu yazamadım, Patron."
 SUMMARY_SENTENCES = 3
 RETRY_NOTE = (
     "Sistem denetimi: az önce iş yaptığını söyledin ama hiçbir araç çağırmadın. "
@@ -103,6 +107,8 @@ class Session:
         gpu_poll_s: float = 15.0,
         gpu_long_s: float = 300.0,
         researcher: Any = None,
+        notebook: Callable[[str], Awaitable[str]] | None = None,
+        vault_search: Callable[[str], list] | None = None,
     ) -> None:
         self._send = send
         self._ep = endpointer
@@ -147,6 +153,8 @@ class Session:
         self._approval: tuple[str, str, str] | None = None  # (onay kimliği, komut, kim)
         self._jobs = Jobs(agent, on_event=self._job_event, on_done=self._job_done)
         self._research = researcher
+        self._notebook = notebook  # notu kasaya yazar, dosya yolunu döner
+        self._vault_search = vault_search  # kasada kelime araması: [(yol, alıntı)]
         self._announcements: deque[dict] = deque()  # {"sentences": [...]} ya da {"approval": (id, metin, kim)}
         self._quiet = 0  # son sesten bu yana sessiz çerçeve
         self._gpu_frames = 0
@@ -395,7 +403,20 @@ class Session:
             self._announce(f"Patron, {job.name} tamamlanamadı.")
 
     async def _jobs_command(self, text: str) -> bool:
-        """Arka plan işleriyle ilgili sözleri karşıla. Karşılandıysa True."""
+        """Kodun kendisinin karşıladığı sözler (not alma, arka plan işleri). Karşılandıysa True."""
+        body = note_request(text) if self._notebook is not None else None
+        if body:
+            try:
+                path = await self._notebook(body)
+            except Exception:
+                log.exception("not yazılamadı")
+                await self._say(NOTE_FAIL_TEXT)
+                return True
+            self._warn_n += 1
+            await self._send(entry(f"not-{self._warn_n}", "write", {"path": path}, phase="end", who="YEREL", now=_clock()))
+            self._notes.append(f"Patron şunu not aldırdı (kasaya yazıldı): «{_clip(body, 300)}»")
+            await self._say(NOTE_DONE_TEXT)
+            return True
         if jobs_query(text):
             jobs = self._jobs.list()
             if not jobs:
@@ -480,6 +501,14 @@ class Session:
             return
         self._last_task = text
         self._retry_used = False
+        topic = vault_query(text) if self._vault_search is not None else None
+        if topic:  # kasayı kod arar; model bulunanlarla cevaplar (klasör klasör gezmesin)
+            hits = await asyncio.to_thread(self._vault_search, topic)
+            if hits:
+                found = " | ".join(f"{p}: {s}" for p, s in hits)
+                self._notes.append(f"Kasada bulunan notlar (bunlara dayanarak cevap ver): {_clip(found, 1500)}")
+            else:
+                self._notes.append(f"Kasada «{topic}» için hiçbir not bulunamadı; uydurma, yok de.")
         await self._start(text, helper=False)
 
     async def _answer_confirm(self, text: str) -> None:

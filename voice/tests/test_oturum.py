@@ -14,6 +14,7 @@ from voice.oturum import (
     BG_NONE_TEXT,
     BG_STARTED_TEXT,
     GPU_FREE_TEXT,
+    NOTE_DONE_TEXT,
     BUSY_TEXT,
     DECLINED_TEXT,
     FALLBACK_TEXT,
@@ -114,7 +115,8 @@ class Harness:
                          settings={}, fallback_wav=FALLBACK, gpu_busy=gpu_busy, silence_s=IDLE * 0.032,
                          listen_s=kw.get('listen_s', IDLE * 0.032), announce_s=ANNOUNCE * 0.032,
                          gpu_poll_s=kw.get("gpu_poll_s", 1000.0), gpu_long_s=kw.get("gpu_long_s", 300.0),
-                         researcher=kw.get("researcher"))
+                         researcher=kw.get("researcher"), notebook=kw.get("notebook"),
+                         vault_search=kw.get("vault_search"))
 
     async def events(self, *evs):
         for e in evs:
@@ -805,3 +807,47 @@ async def test_plugin_approval_is_asked_in_plain_words():
     await h.played()
     await h.say("evet")
     assert h.agent.resolved == [("plugin:1", True)]
+
+
+
+# ---- not kasası ----
+
+
+async def test_note_is_written_by_code_not_by_the_model():
+    written = []
+
+    async def notebook(text):
+        written.append(text)
+        return "C:/x/ULTRON-isleri/kasa/gelen/2026-12-16-140509.md"
+
+    h = Harness(notebook=notebook)
+    await h.say("Ultron", "şunu not al, Binance botunda risk yüzde iki", "hadi")
+    await h.played()
+    assert written == ["Binance botunda risk yüzde iki"] and h.agent.calls == []
+    assert h.spoken() == [NOTE_DONE_TEXT]
+    line = h.of("activity")[-1]
+    assert line["label"] == "yazdı" and line["target"].endswith("gelen/2026-12-16-140509.md")
+    await h.say("ne not aldın", "hadi")
+    await h.done()
+    assert any("Binance botunda risk yüzde iki" in n for n in h.agent.calls[-1]["notes"])
+
+
+
+async def test_vault_question_gets_found_notes_as_context():
+    def vault_search(query):
+        assert query == "video çözünürlüğü hakkında"
+        return [("C:/x/kasa/gelen/a.md", "Video projelerinde varsayılan çözünürlük 1080p olacak.")]
+
+    h = Harness(runs=[[T("Kasada 1080p yazıyor.")]], vault_search=vault_search)
+    await h.say("Ultron", "kasada video çözünürlüğü hakkında ne var", "hadi")
+    await h.done()
+    call = h.agent.calls[0]
+    assert call["text"] == "kasada video çözünürlüğü hakkında ne var"
+    assert any("1080p" in n and "a.md" in n for n in call["notes"])
+
+
+async def test_vault_question_without_hits_says_so_to_the_model():
+    h = Harness(runs=[[T("Kasada yok.")]], vault_search=lambda q: [])
+    await h.say("Ultron", "notlarda uzay gemisi ile ilgili ne var", "hadi")
+    await h.done()
+    assert any("hiçbir not bulunamadı" in n for n in h.agent.calls[0]["notes"])

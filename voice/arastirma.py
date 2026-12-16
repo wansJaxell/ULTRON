@@ -75,6 +75,7 @@ class Researcher:
         max_s: float = 900.0,
         today: Callable[[], date] = date.today,
         synthesize: Callable[[str], AsyncIterator[AgentEvent]] | None = None,
+        on_report: Callable[[Path], None] | None = None,
     ) -> None:
         self._gw = gw
         self._folder = folder
@@ -83,6 +84,7 @@ class Researcher:
         self._max = max_s
         self._today = today
         self._synthesize = synthesize
+        self._on_report = on_report  # ör. raporu not kasasına derle
 
     async def run(self, question: str, *, key: str) -> AsyncIterator[AgentEvent]:
         await self._gw.call("sessions.create", {"key": key, "cwd": self._folder, "permissionMode": "guarded"})
@@ -114,6 +116,9 @@ class Researcher:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(report, encoding="utf-8")
         yield AgentEvent("tool_end", call_id=write_id, tool="write")
+        if self._on_report is not None:
+            with contextlib.suppress(Exception):
+                self._on_report(path)
         if findings:
             yield AgentEvent("text", text=_spoken(" ".join(f.rstrip(".") + "." for f in findings)))
         elif digest:

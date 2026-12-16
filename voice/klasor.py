@@ -13,12 +13,13 @@ from pathlib import Path
 log = logging.getLogger("ultron.klasor")
 
 DAILY = "gunluk"
+SYSTEM_DIRS = {DAILY, "kasa", "arastirmalar", "gorseller"}  # proje sayılmaz
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def projects(folder) -> list[str]:
     try:
-        return sorted(p.name for p in Path(folder).iterdir() if p.is_dir() and p.name != DAILY and not p.name.startswith("."))
+        return sorted(p.name for p in Path(folder).iterdir() if p.is_dir() and p.name not in SYSTEM_DIRS and not p.name.startswith("."))
     except OSError:
         return []
 

@@ -189,3 +189,33 @@ def research_topic(text: str, words: int = 3) -> str:
     kept = [w.strip(".,!?:;") for w in text.split()
             if not _lower(w).startswith("araştır") and _lower(w.strip(".,!?:;")) not in skip]
     return " ".join([w for w in kept if w][:words])
+
+
+
+_NOTE = re.compile(
+    r"^\s*(?:(?:şunu|bunu|şöyle)\s+)?(?:not\s+al|not\s+et|kasaya\s+(?:yaz|ekle|kaydet)|not\s+defterine\s+yaz)\b[\s,:;.-]*",
+    re.I,
+)
+
+
+def note_request(text: str) -> str | None:
+    """"şunu not al, …" / "kasaya yaz: …" -> notun metni (boşsa None)."""
+    m = _NOTE.match(text)
+    if not m:
+        return None
+    body = text[m.end():].strip(" ,:;.")
+    return body or None
+
+
+
+_VAULT = re.compile(r"^\s*(?:kasada|kasaya\s+bak|notlarda|notlarıma\s+bak|notlara\s+bak)\b[\s,:;]*", re.I)
+
+
+def vault_query(text: str) -> str | None:
+    """"kasada X hakkında ne var" -> "X hakkında" (aranacak konu)."""
+    m = _VAULT.match(text)
+    if not m:
+        return None
+    rest = text[m.end():].strip(" ?.!")
+    rest = re.sub(r"\s+(?:ne\s+var|neler\s+var|ne\s+yazıyor)\s*$", "", rest, flags=re.I).strip(" ,")
+    return rest or None

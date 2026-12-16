@@ -12,6 +12,8 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from voice.kasa import search as kasa_search  # noqa: E402
+
 log = logging.getLogger("ultron.sunucu")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,8 +56,10 @@ class _Runtime:
             folder=self.cfg["calisma_klasoru"],
             models=lambda: self.agent.helper_models,
             synthesize=lambda prompt: self.agent.run(prompt, helper=True, plain=True),
+            on_report=lambda path: self._spawn_ingest(path),
         )
         log.info("konuşma tanıma modeli yükleniyor…")
+        self._ingest_tasks: set = set()
         self.transcriber = stt.Transcriber()
         self.fallback = b""
 
@@ -85,7 +89,33 @@ class _Runtime:
             silence_s=self.cfg["sessizlik_sn"],
             listen_s=self.cfg["dinleme_sn"],
             researcher=self.researcher,
+            notebook=self.notebook,
+            vault_search=lambda query: kasa_search(self.cfg["calisma_klasoru"], query),
         )
+
+    async def notebook(self, text: str) -> str:
+        """Notu kasaya yaz (kod yazar), sonra kasaya derlemeyi arka planda başlat."""
+        from voice import kasa
+
+        path = await asyncio.to_thread(kasa.note, self.cfg["calisma_klasoru"], text)
+        self._spawn_ingest(path)
+        return str(path)
+
+    def _spawn_ingest(self, path) -> None:
+        task = asyncio.create_task(self._ingest(path))
+        self._ingest_tasks.add(task)
+        task.add_done_callback(self._ingest_tasks.discard)
+
+    async def _ingest(self, path) -> None:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "openclaw.cmd", "wiki", "ingest", str(path),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            )
+            await asyncio.wait_for(proc.wait(), 300)
+            log.info("not kasaya derlendi: %s", path)
+        except Exception as e:  # not dosyası yine de kasada durur
+            log.warning("not derlenemedi (%s): %s", path, e)
 
     async def close(self) -> None:
         await self.gateway.close()

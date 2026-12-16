@@ -8,9 +8,11 @@ from voice.komut import (
     is_cancel,
     is_stop,
     jobs_query,
+    note_request,
     research_request,
     split_go,
     stop_job,
+    vault_query,
     yes_no,
 )
 
@@ -128,3 +130,29 @@ def test_stop_job(text, out):
 ])
 def test_research_request(text, out):
     assert research_request(text) == out
+
+
+
+@pytest.mark.parametrize("text,out", [
+    ("not al: Binance botunda risk yüzde iki", "Binance botunda risk yüzde iki"),
+    ("şunu not al, yarın Ahmet'i ara", "yarın Ahmet'i ara"),
+    ("bunu not et toplantı cuma saat üçte", "toplantı cuma saat üçte"),
+    ("kasaya yaz: video projesinde 4K kullanma", "video projesinde 4K kullanma"),
+    ("Not al", None),
+    ("notları oku", None),
+    ("kasada ne var", None),
+])
+def test_note_request(text, out):
+    assert note_request(text) == out
+
+
+
+@pytest.mark.parametrize("text,out", [
+    ("kasada video çözünürlüğü hakkında ne var", "video çözünürlüğü hakkında"),
+    ("notlarda Binance ile ilgili ne var?", "Binance ile ilgili"),
+    ("kasaya bak, Ahmet hakkında ne yazmıştık", "Ahmet hakkında ne yazmıştık"),
+    ("kasa nedir", None),
+    ("video çözünürlüğü ne olacak", None),
+])
+def test_vault_query(text, out):
+    assert vault_query(text) == out

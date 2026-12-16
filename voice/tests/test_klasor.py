@@ -37,3 +37,10 @@ def test_cleanup_removes_only_old_daily_folders(tmp_path):
 
 def test_cleanup_without_daily_folder(tmp_path):
     assert klasor.cleanup_daily(tmp_path, TODAY) == []
+
+
+
+def test_system_folders_are_not_projects(tmp_path):
+    for name in ("kasa", "arastirmalar", "gorseller", "gunluk", "BinanceBot"):
+        (tmp_path / name).mkdir()
+    assert klasor.projects(tmp_path) == ["BinanceBot"]
