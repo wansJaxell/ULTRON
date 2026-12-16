@@ -112,7 +112,8 @@ class Harness:
         self.s = Session(send, endpointer=self.ep, transcribe=transcribe, agent=self.agent, synthesize=synthesize,
                          settings={}, fallback_wav=FALLBACK, gpu_busy=gpu_busy, silence_s=IDLE * 0.032,
                          listen_s=kw.get('listen_s', IDLE * 0.032), announce_s=ANNOUNCE * 0.032,
-                         gpu_poll_s=kw.get("gpu_poll_s", 1000.0), gpu_long_s=kw.get("gpu_long_s", 300.0))
+                         gpu_poll_s=kw.get("gpu_poll_s", 1000.0), gpu_long_s=kw.get("gpu_long_s", 300.0),
+                         researcher=kw.get("researcher"))
 
     async def events(self, *evs):
         for e in evs:
@@ -741,3 +742,52 @@ async def test_gpu_short_busy_is_not_announced():
     h = Harness(gpu=[True, False], gpu_poll_s=2 * 0.032, gpu_long_s=300)
     await h.quiet(4 + ANNOUNCE)
     assert h.spoken() == []
+
+
+
+# ---- derin araştırma ----
+
+
+class FakeResearcher:
+    def __init__(self, events):
+        self.events = events
+        self.calls = []
+
+    async def run(self, question, *, key):
+        self.calls.append((question, key))
+        for ev in self.events:
+            yield ev
+
+
+async def test_research_request_runs_researcher_in_background():
+    r = FakeResearcher([AgentEvent("tool_start", call_id="d1", tool="deep_research", args={"query": "q"}),
+                        AgentEvent("tool_end", call_id="d1", tool="deep_research"),
+                        T("Satışlar arttı. Togg lider."), T(" Rapor araştırmalar klasöründe.")])
+    h = Harness(researcher=r)
+    await h.say("Ultron", "Türkiye'de elektrikli araç satışlarını araştır", "hadi")
+    await asyncio.sleep(0.01)
+    await h.played()
+    assert r.calls and r.calls[0][0] == "Türkiye'de elektrikli araç satışlarını araştır"
+    assert r.calls[0][1].startswith("agent:main:ultron-arka-")
+    assert h.agent.calls == [] and h.spoken()[0] == BG_STARTED_TEXT
+    await h.quiet(ANNOUNCE)
+    assert h.spoken()[1] == "Patron, Türkiye'de elektrikli araç araştırması bitti."
+    assert h.spoken()[2:4] == ["Satışlar arttı.", "Togg lider."]
+    act = [a for a in h.of("activity") if a["id"] == "d1"]
+    assert act[0]["label"] == "araştırıyor" and act[0]["target"].startswith("[Türkiye'de elektrikli araç araştırması]")
+
+
+async def test_research_can_be_stopped_by_name():
+    class Slow(FakeResearcher):
+        async def run(self, question, *, key):
+            self.calls.append((question, key))
+            await asyncio.Event().wait()
+            yield  # pragma: no cover
+
+    h = Harness(researcher=Slow([]))
+    await h.say("Ultron", "kuantum bilgisayarları araştır", "hadi")
+    await asyncio.sleep(0.01)
+    await h.played()
+    await h.say("araştırmayı durdur", "hadi")
+    await h.played()
+    assert h.spoken()[-1] == "kuantum bilgisayarları araştırması durduruldu, Patron."

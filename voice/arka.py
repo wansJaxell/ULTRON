@@ -46,13 +46,14 @@ class Jobs:
     def list(self) -> list[Job]:
         return list(self._running)
 
-    def start(self, text: str, name: str, notes=()) -> Job | None:
+    def start(self, text: str, name: str, notes=(), runner=None) -> Job | None:
+        """runner(text, key=...) verilirse iş ajan yerine onunla yürür (ör. derin araştırma)."""
         if len(self._running) >= self._limit:
             return None
         job_id = uuid.uuid4().hex[:8]
         job = Job(id=job_id, name=name, key=f"{KEY_PREFIX}{job_id}")
         self._running.append(job)
-        job.task = asyncio.create_task(self._run(job, text, list(notes)))
+        job.task = asyncio.create_task(self._run(job, text, list(notes), runner))
         return job
 
     def find(self, name: str) -> Job | None:
@@ -80,10 +81,11 @@ class Jobs:
         for job in self.list():
             await self.stop(job)
 
-    async def _run(self, job: Job, text: str, notes: list) -> None:
+    async def _run(self, job: Job, text: str, notes: list, runner=None) -> None:
         ok = True
+        source = runner(text, key=job.key) if runner else self._agent.run(text, notes=notes, key=job.key)
         try:
-            async for ev in self._agent.run(text, notes=notes, key=job.key):
+            async for ev in source:
                 if ev.kind == "text":
                     job.report.append(ev.text)
                 elif ev.kind == "tool_start":

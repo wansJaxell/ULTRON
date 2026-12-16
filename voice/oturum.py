@@ -27,6 +27,8 @@ from voice.komut import (
     is_cancel,
     is_stop,
     jobs_query,
+    research_request,
+    research_topic,
     split_go,
     stop_job,
     strip_wake,
@@ -99,6 +101,7 @@ class Session:
         announce_s: float = 1.5,
         gpu_poll_s: float = 15.0,
         gpu_long_s: float = 300.0,
+        researcher: Any = None,
     ) -> None:
         self._send = send
         self._ep = endpointer
@@ -142,6 +145,7 @@ class Session:
         self._warn_n = 0
         self._approval: tuple[str, str, str] | None = None  # (onay kimliği, komut, kim)
         self._jobs = Jobs(agent, on_event=self._job_event, on_done=self._job_done)
+        self._research = researcher
         self._announcements: deque[dict] = deque()  # {"sentences": [...]} ya da {"approval": (id, metin, kim)}
         self._quiet = 0  # son sesten bu yana sessiz çerçeve
         self._gpu_frames = 0
@@ -406,6 +410,13 @@ class Session:
             await self._say(f"{job.name} durduruldu, Patron.")
             return True
         background, task = background_request(text)
+        question = research_request(task) if self._research is not None else None
+        if question:  # araştırma her zaman arka planda yürür
+            job = self._jobs.start(question, f"{research_topic(question)} araştırması", runner=self._research.run)
+            await self._say(BG_FULL_TEXT if job is None else BG_STARTED_TEXT)
+            if job is not None:
+                await self._send_jobs()
+            return True
         if background and task:
             job = self._jobs.start(task, _job_name(task))
             if job is None:

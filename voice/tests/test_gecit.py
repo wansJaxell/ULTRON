@@ -470,3 +470,14 @@ async def test_run_in_named_session_and_abort_only_that_one(tmp_path):
         await collect(agent, "ikinci arka", key="agent:main:ultron-arka-1")
         assert [c["key"] for c in fake.sent("sessions.create")].count("agent:main:ultron-arka-1") == 1
         await gw.close()
+
+
+
+async def test_plain_helper_run_sends_text_without_work_prompt(tmp_path):
+    async with FakeGateway() as fake:
+        gw, agent = make(fake, folder=str(tmp_path), helper_models=["nv/a/bir", "nv/b/iki"])
+        await collect(agent, "Şu alıntıları özetle.", helper=True, plain=True)
+        msg = fake.sent("chat.send")[-1]["message"]
+        assert msg == "Şu alıntıları özetle."
+        assert agent.helper_models == ["nv/a/bir", "nv/b/iki"]
+        await gw.close()

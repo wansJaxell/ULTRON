@@ -6,13 +6,14 @@ MAX_TARGET = 64
 
 _KIND = {
     "write": "write", "edit": "edit", "apply_patch": "edit", "read": "read", "ls": "list", "list": "list", "glob": "list",
-    "exec": "exec", "process": "exec", "web_search": "search", "web_fetch": "fetch", "browser": "fetch",
+    "exec": "exec", "process": "exec", "web_search": "search", "web_fetch": "fetch", "browser": "fetch", "deep_research": "research",
 }
 _LABEL = {  # tür -> (sürerken, bitince)
     "write": ("yazıyor", "yazdı"),
     "edit": ("düzenliyor", "düzenledi"),
     "read": ("okuyor", "okudu"),
     "list": ("listeliyor", "listeledi"),
+    "research": ("araştırıyor", "araştırdı"),
     "exec": ("çalıştırıyor", "çalıştırdı"),
     "search": ("arıyor", "aradı"),
     "fetch": ("açıyor", "açtı"),
@@ -46,8 +47,8 @@ def describe(tool: str, args: dict) -> tuple[str, str]:
         return kind, _clip(_short_path(_first(args, "path", "file_path", "filePath", "file")))
     if kind == "exec":
         return kind, _clip(_first(args, "command", "cmd"))
-    if kind == "search":
-        return kind, _clip(_first(args, "query", "q"))
+    if kind in ("search", "research"):
+        return kind, _clip(_first(args, "query", "q", "question"))
     if kind == "list":
         return kind, _clip(_short_path(_first(args, "path", "dir", "directory", "pattern"))) or "çalışma klasörü"
     if kind == "fetch":

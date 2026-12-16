@@ -47,6 +47,14 @@ class _Runtime:
         from voice import klasor
 
         klasor.cleanup_daily(self.cfg["calisma_klasoru"])
+        from voice.arastirma import Researcher
+
+        self.researcher = Researcher(
+            self.gateway,
+            folder=self.cfg["calisma_klasoru"],
+            models=lambda: self.agent.helper_models,
+            synthesize=lambda prompt: self.agent.run(prompt, helper=True, plain=True),
+        )
         log.info("konuşma tanıma modeli yükleniyor…")
         self.transcriber = stt.Transcriber()
         self.fallback = b""
@@ -76,6 +84,7 @@ class _Runtime:
             fallback_wav=self.fallback,
             silence_s=self.cfg["sessizlik_sn"],
             listen_s=self.cfg["dinleme_sn"],
+            researcher=self.researcher,
         )
 
     async def close(self) -> None:

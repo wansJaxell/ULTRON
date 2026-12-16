@@ -8,6 +8,7 @@ from voice.komut import (
     is_cancel,
     is_stop,
     jobs_query,
+    research_request,
     split_go,
     stop_job,
     yes_no,
@@ -114,3 +115,16 @@ def test_jobs_query():
 ])
 def test_stop_job(text, out):
     assert stop_job(text) == out
+
+
+
+@pytest.mark.parametrize("text,out", [
+    ("Türkiye'de elektrikli araç satışlarını araştır", "Türkiye'de elektrikli araç satışlarını araştır"),
+    ("yapay zekâ çiplerini araştırır mısın", "yapay zekâ çiplerini araştırır mısın"),
+    ("bana kuantum bilgisayarlar hakkında bir araştırma yap", "bana kuantum bilgisayarlar hakkında bir araştırma yap"),
+    ("internette ara bugün hava nasıl", None),
+    ("araştır", None),
+    ("araştırmayı durdur", None),
+])
+def test_research_request(text, out):
+    assert research_request(text) == out

@@ -96,3 +96,10 @@ def test_entry_labels_for_listing_and_unknown_tools():
     assert entry("c1", "ls", {"path": "bot"}, phase="end", who="YEREL", now="t")["label"] == "listeledi"
     unknown = entry("c2", "memory_search", {"query": "proje"}, phase="end", who="YEREL", now="t")
     assert unknown["label"] == "araç" and unknown["target"] == "memory_search: proje"
+
+
+
+def test_research_labels():
+    e = entry("d1", "deep_research", {"query": "elektrikli araç satışları"}, phase="start", who="YEREL", now="t")
+    assert (e["kind"], e["label"], e["target"]) == ("research", "araştırıyor", "elektrikli araç satışları")
+    assert entry("d1", "deep_research", {"query": "x"}, phase="end", who="YEREL", now="t")["label"] == "araştırdı"

@@ -256,12 +256,20 @@ class GatewayAgent:
             log.warning("gateway hazır değil: %s", e)
             return False
 
-    async def run(self, text: str, *, helper: bool = False, notes=(), key: str | None = None) -> AsyncIterator[AgentEvent]:
+    @property
+    def helper_models(self) -> list[str]:
+        """Yardımcı modeller, son çalışan başta."""
+        return list(self._helper_models)
+
+    async def run(
+        self, text: str, *, helper: bool = False, notes=(), key: str | None = None, plain: bool = False
+    ) -> AsyncIterator[AgentEvent]:
+        """plain=True: metin olduğu gibi gider (klasör notu ve iş talimatı eklenmez; ör. özet isteği)."""
         try:
             await self._ready()
         except GatewayError as e:
             raise CoreUnavailable(str(e)) from e
-        message = build_message(text, [klasor.context_note(self._folder), *notes], helper=helper)
+        message = text if plain else build_message(text, [klasor.context_note(self._folder), *notes], helper=helper)
         if key is not None:  # arka plan işi: kendi oturumunda, yerel modelle
             if key not in self._created:
                 try:

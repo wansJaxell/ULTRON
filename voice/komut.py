@@ -170,3 +170,22 @@ def stop_job(text: str) -> str | None:
             return name[:-1]
         return name
     return None
+
+
+
+def research_request(text: str) -> str | None:
+    """"…araştır", "araştırır mısın", "araştırma yap" -> araştırılacak soru (sözün kendisi)."""
+    words = [w.strip(".,!?:;") for w in _lower(text).split()]
+    if len(words) < 2 or stop_job(text) or any(w in ("durdur", "iptal") for w in words):
+        return None
+    if not any(w.startswith("araştır") for w in words):
+        return None
+    return text.strip()
+
+
+def research_topic(text: str, words: int = 3) -> str:
+    """Soru içinden "araştır…" ve dolgu kelimelerini atıp kısa konu adı çıkar."""
+    skip = {"bana", "bir", "hakkında", "mısın", "misin", "yap", "et", "lütfen", "ultron"}
+    kept = [w.strip(".,!?:;") for w in text.split()
+            if not _lower(w).startswith("araştır") and _lower(w.strip(".,!?:;")) not in skip]
+    return " ".join([w for w in kept if w][:words])
