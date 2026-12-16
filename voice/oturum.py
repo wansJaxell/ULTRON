@@ -9,16 +9,29 @@
 import asyncio
 import base64
 import contextlib
+from collections import deque
 import logging
 import math
 import time
 from typing import Any, Awaitable, Callable
 
 from voice import gpu
+from voice.arka import Job, Jobs
 from voice.beyin import CoreUnavailable
 from voice.denetim import RunStats, verdict
 from voice.etkinlik import entry, folder_of
-from voice.komut import find_wake, helper_command, is_cancel, is_stop, split_go, yes_no
+from voice.komut import (
+    background_request,
+    find_wake,
+    helper_command,
+    is_cancel,
+    is_stop,
+    jobs_query,
+    split_go,
+    stop_job,
+    strip_wake,
+    yes_no,
+)
 from voice.metin import SentenceSplitter, is_echo
 from voice.tts import TTSUnavailable
 from voice.vad import FRAME_MS
@@ -36,6 +49,11 @@ HELPER_NO_ACTION_TEXT = "Dikkat, Patron: yardımcı hiçbir işlem yapmadı."
 APPROVE_ASK_TEXT = "Şu komutu çalıştırayım mı, Patron?"
 APPROVE_UNCLEAR_TEXT = "Evet ya da hayır de, Patron."
 APPROVE_TIMEOUT_TEXT = "Cevap gelmedi, komutu çalıştırmadım."
+BG_STARTED_TEXT = "Başladım, bitince haber vereceğim, Patron."
+BG_FULL_TEXT = "Arka planda zaten iki iş çalışıyor, Patron. Birinin bitmesini bekle."
+BG_NONE_TEXT = "Arka planda iş yok, Patron."
+GPU_FREE_TEXT = "Patron, ekran kartı boşaldı."
+SUMMARY_SENTENCES = 3
 RETRY_NOTE = (
     "Sistem denetimi: az önce iş yaptığını söyledin ama hiçbir araç çağırmadın. "
     "İşi şimdi araçlarla gerçekten yap. Yapamıyorsan açıkça 'yapamıyorum' de."
@@ -46,6 +64,17 @@ HELPER_INLINE_WORDS = 6  # bundan uzun "yardımcıya ver …" sözü, işin tari
 
 def _clock() -> str:
     return time.strftime("%H:%M:%S")
+
+
+def _job_name(task: str) -> str:
+    words = [w.strip(".,!?:;") for w in task.split()][:3]
+    return _clip(" ".join(w for w in words if w), 30)
+
+
+def _summary(report: str, n: int = SUMMARY_SENTENCES) -> list[str]:
+    splitter = SentenceSplitter()
+    sentences = splitter.feed(report) + splitter.flush()
+    return sentences[:n]
 
 
 def _clip(text: str, n: int) -> str:
@@ -67,6 +96,9 @@ class Session:
         gpu_busy: Callable[[], Awaitable[bool]] = gpu.is_busy,
         silence_s: float = 3.0,
         listen_s: float = 30.0,
+        announce_s: float = 1.5,
+        gpu_poll_s: float = 15.0,
+        gpu_long_s: float = 300.0,
     ) -> None:
         self._send = send
         self._ep = endpointer
@@ -80,6 +112,10 @@ class Session:
         self._idle_limit = max(1, math.ceil(silence_s * 1000 / FRAME_MS))
         # Söylenecek söz yokken (ya da bir soruya cevap beklenirken) bu kadar beklenir, sonra uyunur/reddedilir.
         self._wait_limit = max(1, math.ceil(listen_s * 1000 / FRAME_MS))
+        # Kendiliğinden konuşma: duyurudan önce gereken sessizlik; GPU yoklama aralığı.
+        self._announce_frames = max(1, math.ceil(announce_s * 1000 / FRAME_MS))
+        self._gpu_poll_frames = max(1, math.ceil(gpu_poll_s * 1000 / FRAME_MS))
+        self._gpu_long_s = gpu_long_s
 
         self.mode = "sleep"  # sleep | dictate | work | confirm (yardımcı sorusu) | approve (komut onayı)
         self.state = "sleep"  # arayüz: sleep | listening | asking | hearing | thinking | working | speaking
@@ -105,6 +141,11 @@ class Session:
         self._stt_ms = 0
         self._warn_n = 0
         self._approval: tuple[str, str, str] | None = None  # (onay kimliği, komut, kim)
+        self._jobs = Jobs(agent, on_event=self._job_event, on_done=self._job_done)
+        self._announcements: deque[dict] = deque()  # {"sentences": [...]} ya da {"approval": (id, metin, kim)}
+        self._quiet = 0  # son sesten bu yana sessiz çerçeve
+        self._gpu_frames = 0
+        self._gpu_since: float | None = None
 
     # --- yardımcılar ---------------------------------------------------
     async def _set_state(self, state: str) -> None:
@@ -183,7 +224,18 @@ class Session:
                 await self._on_utterance(payload)
 
     async def _tick(self) -> None:
-        """Sessiz çerçeve: dikte/onay beklerken uzun sessizliği say."""
+        """Sessiz çerçeve: duyuruları, GPU yoklamasını ve dikte/onay sessizliğini yönet."""
+        self._quiet = 0 if (self._in_speech or self._pending) else self._quiet + 1
+        await self._poll_gpu()
+        if (
+            self._announcements
+            and self._quiet >= self._announce_frames
+            and not self._buf
+            and self.mode in ("sleep", "dictate")
+            and not self._running()
+        ):
+            await self._deliver()
+            return
         waiting = self.mode == "approve" or (self.mode in ("dictate", "confirm") and not self._running())
         if not waiting or self._in_speech or self._pending:
             self._idle = 0
@@ -271,6 +323,98 @@ class Session:
 
     async def close(self) -> None:
         await self._cancel_run()
+        await self._jobs.stop_all()  # duyuracak kimse kalmadı
+
+    # --- kendiliğinden konuşma -----------------------------------------------
+    def _announce(self, *sentences: str) -> None:
+        self._announcements.append({"sentences": [s for s in sentences if s]})
+
+    async def _deliver(self) -> None:
+        """Bekleyen duyuruları oku; sırada onay sorusu varsa onu da sor."""
+        self._idle = 0
+        if self.mode == "sleep":
+            self.mode = "dictate"  # cevap vermek için yeniden "ULTRON" demek gerekmesin
+        while self._announcements:
+            item = self._announcements.popleft()
+            if "approval" in item:
+                await self._ask_approval(*item["approval"])
+                return
+            for sentence in item["sentences"]:
+                await self._speak(sentence)
+        await self._maybe_finish()
+
+    async def _poll_gpu(self) -> None:
+        self._gpu_frames += 1
+        if self._gpu_frames < self._gpu_poll_frames:
+            return
+        self._gpu_frames = 0
+        try:
+            busy = await self._gpu_busy()
+        except Exception:
+            return
+        now = time.monotonic()
+        if busy:
+            if self._gpu_since is None:
+                self._gpu_since = now
+        elif self._gpu_since is not None:
+            if now - self._gpu_since >= self._gpu_long_s:
+                self._announce(GPU_FREE_TEXT)
+            self._gpu_since = None
+
+    # --- arka plan işleri ------------------------------------------------------
+    async def _send_jobs(self) -> None:
+        await self._send({"type": "jobs", "items": [{"id": j.id, "name": j.name, "since": j.since} for j in self._jobs.list()]})
+
+    async def _job_event(self, job: Job, ev) -> None:
+        if ev.kind in ("tool_start", "tool_end"):
+            if ev.kind == "tool_start":
+                self._tools[ev.call_id] = (ev.tool, ev.args)
+                tool, args, phase = ev.tool, ev.args, "start"
+            else:
+                tool, args = self._tools.pop(ev.call_id, (ev.tool, ev.args))
+                phase = "end"
+            line = entry(ev.call_id, tool, args, phase=phase, ok=ev.ok, who="YEREL", now=_clock())
+            line["target"] = f"[{job.name}] {line['target']}"
+            await self._send(line)
+        elif ev.kind == "approval":
+            self._announcements.append({"approval": (ev.call_id, ev.text, "YEREL")})
+        elif ev.kind == "note":
+            await self._warn(who="YEREL", label="UYARI", target=f"[{job.name}] {ev.text}")
+
+    async def _job_done(self, job: Job, report: str, ok: bool) -> None:
+        await self._send_jobs()
+        if ok:
+            self._announce(f"Patron, {job.name} bitti.", *_summary(report))
+            self._notes.append(f"Arka plan işi «{job.name}» bitti. Raporu: «{_clip(report, 600)}»")
+        else:
+            self._announce(f"Patron, {job.name} tamamlanamadı.")
+
+    async def _jobs_command(self, text: str) -> bool:
+        """Arka plan işleriyle ilgili sözleri karşıla. Karşılandıysa True."""
+        if jobs_query(text):
+            jobs = self._jobs.list()
+            if not jobs:
+                await self._say(BG_NONE_TEXT)
+            else:
+                await self._say(f"Arka planda {len(jobs)} iş var: {', '.join(j.name for j in jobs)}.")
+            return True
+        name = stop_job(text)
+        job = self._jobs.find(name) if name else None
+        if job is not None:
+            await self._jobs.stop(job)
+            await self._send_jobs()
+            await self._say(f"{job.name} durduruldu, Patron.")
+            return True
+        background, task = background_request(text)
+        if background and task:
+            job = self._jobs.start(task, _job_name(task))
+            if job is None:
+                await self._say(BG_FULL_TEXT)
+            else:
+                await self._send_jobs()
+                await self._say(BG_STARTED_TEXT)
+            return True
+        return False
 
     # --- uyandırma ve dikte ------------------------------------------------
     async def _wake(self, rest: str) -> None:
@@ -287,6 +431,10 @@ class Session:
 
     async def _dictated(self, text: str) -> None:
         self._idle = 0
+        text = strip_wake(text)  # dinleme penceresinde "Ultron, şunu yap" denirse
+        if not text:
+            await self._restore_state()
+            return
         if is_cancel(text):
             self._buf = []
             await self._show_dictation()
@@ -309,6 +457,8 @@ class Session:
         await self._send({"type": "transcript", "text": text})
         await self._cue("go")
         self._turn_metrics = {"stt_ms": self._stt_ms, "t": time.perf_counter()}
+        if await self._jobs_command(text):
+            return
         if helper_command(text):
             task = text if len(text.split()) > HELPER_INLINE_WORDS else self._last_task
             if not task:
@@ -352,7 +502,7 @@ class Session:
         await self._send(self._approval_line("izin verildi" if allow else "reddedildi", phase="end", ok=allow))
         approval_id = self._approval[0]
         self._approval = None
-        self.mode = "work"
+        self.mode = "work" if self._running() else "dictate"  # arka plan onayıysa dinlemeye dön
         with contextlib.suppress(Exception):
             await self._agent.resolve(approval_id, allow)
         await self._restore_state()

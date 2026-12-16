@@ -444,3 +444,29 @@ async def test_folder_note_is_sent_with_every_task(tmp_path):
         for sent in fake.sent("chat.send"):
             assert "BinanceBot" in sent["message"] and "gunluk/" in sent["message"]
         await gw.close()
+
+
+
+async def test_run_in_named_session_and_abort_only_that_one(tmp_path):
+    async with FakeGateway() as fake:
+        fake.hold = asyncio.Event()
+        fake.scenario = lambda run, key: [delta(run, "Başladım."), "HOLD", chat(run, "final")]
+        gw, agent = make(fake, folder=str(tmp_path))
+        bg = asyncio.create_task(collect(agent, "arka iş", key="agent:main:ultron-arka-1"))
+        await asyncio.sleep(0.2)
+        fg = asyncio.create_task(collect(agent, "ön iş"))
+        await asyncio.sleep(0.2)
+        sends = fake.sent("chat.send")
+        assert [s["sessionKey"] for s in sends] == ["agent:main:ultron-arka-1", LOCAL]
+        assert {"key": "agent:main:ultron-arka-1", "cwd": str(tmp_path), "permissionMode": "guarded"} in fake.sent("sessions.create")
+        await agent.abort(key="agent:main:ultron-arka-1")
+        await agent.abort()  # ön plan
+        assert fake.sent("chat.abort") == [
+            {"sessionKey": "agent:main:ultron-arka-1", "runId": sends[0]["idempotencyKey"]},
+            {"sessionKey": LOCAL, "runId": sends[1]["idempotencyKey"]},
+        ]
+        fake.hold.set()
+        await asyncio.gather(bg, fg)
+        await collect(agent, "ikinci arka", key="agent:main:ultron-arka-1")
+        assert [c["key"] for c in fake.sent("sessions.create")].count("agent:main:ultron-arka-1") == 1
+        await gw.close()

@@ -9,6 +9,10 @@ from voice.oturum import (
     APPROVE_TIMEOUT_TEXT,
     APPROVE_UNCLEAR_TEXT,
     ASK_HELPER_TEXT,
+    BG_FULL_TEXT,
+    BG_NONE_TEXT,
+    BG_STARTED_TEXT,
+    GPU_FREE_TEXT,
     BUSY_TEXT,
     DECLINED_TEXT,
     FALLBACK_TEXT,
@@ -22,6 +26,7 @@ from voice.tts import TTSUnavailable
 FRAME = b"\x00" * 1024
 FALLBACK = b"FALLBACK-WAV"
 IDLE = 10  # testlerde "30 saniye" = 10 sessiz çerçeve
+ANNOUNCE = 5  # duyurudan önce gereken sessizlik (çerçeve)
 
 
 def T(text):
@@ -54,12 +59,15 @@ class FakeAgent:
         self.runs = list(runs)
         self.fail = fail
         self.calls = []
+        self.keys = []  # her çağrının oturum anahtarı (None = ön plan)
         self.aborts = 0
+        self.abort_keys = []
         self.resolved = []
         self.block = asyncio.Event()
 
-    async def run(self, text, *, helper=False, notes=()):
+    async def run(self, text, *, helper=False, notes=(), key=None):
         self.calls.append({"text": text, "helper": helper, "notes": list(notes)})
+        self.keys.append(key)
         if self.fail:
             raise self.fail
         for ev in self.runs.pop(0) if self.runs else []:
@@ -68,8 +76,9 @@ class FakeAgent:
                 continue
             yield ev
 
-    async def abort(self):
+    async def abort(self, key=None):
         self.aborts += 1
+        self.abort_keys.append(key)
 
     async def resolve(self, approval_id, allow):
         self.resolved.append((approval_id, allow))
@@ -95,12 +104,15 @@ class Harness:
                 raise TTSUnavailable("offline")
             return f"WAV:{text}".encode()
 
+        self.gpu = list(kw.get("gpu", []))
+
         async def gpu_busy():
-            return False
+            return self.gpu.pop(0) if self.gpu else False
 
         self.s = Session(send, endpointer=self.ep, transcribe=transcribe, agent=self.agent, synthesize=synthesize,
                          settings={}, fallback_wav=FALLBACK, gpu_busy=gpu_busy, silence_s=IDLE * 0.032,
-                         listen_s=kw.get('listen_s', IDLE * 0.032))
+                         listen_s=kw.get('listen_s', IDLE * 0.032), announce_s=ANNOUNCE * 0.032,
+                         gpu_poll_s=kw.get("gpu_poll_s", 1000.0), gpu_long_s=kw.get("gpu_long_s", 300.0))
 
     async def events(self, *evs):
         for e in evs:
@@ -588,3 +600,144 @@ async def test_short_silence_submits_but_long_wait_keeps_listening():
     assert h.s.mode == "dictate"
     await h.quiet(40)
     assert h.s.mode == "sleep"
+
+
+# ---- arka plan işleri ve kendiliğinden konuşma ----
+
+
+async def start_background(h, text="piyasayı incele, bitince haber ver"):
+    await h.say("Ultron", text, "hadi")
+    await asyncio.sleep(0.01)
+    await h.played()
+
+
+async def test_background_job_runs_and_is_announced():
+    h = Harness(runs=[["<BLOCK>", *tool("b1"), T("Rapor hazır. İki dosya yazdım. Üçüncü cümle. Dördüncü cümle.")]])
+    await start_background(h)
+    assert h.agent.calls[0]["text"] == "piyasayı incele"
+    assert h.agent.keys[0].startswith("agent:main:ultron-arka-")
+    assert h.spoken() == [BG_STARTED_TEXT] and not h.s._running() and h.s.mode == "dictate"
+    assert [j["name"] for j in h.of("jobs")[-1]["items"]] == ["piyasayı incele"]
+    h.agent.block.set()
+    await asyncio.sleep(0.01)
+    act = [a for a in h.of("activity") if a["id"] == "b1"]
+    assert act and act[0]["target"].startswith("[piyasayı incele] ")
+    await h.quiet(ANNOUNCE)
+    assert h.spoken()[1:] == ["Patron, piyasayı incele bitti.", "Rapor hazır.", "İki dosya yazdım.", "Üçüncü cümle."]
+    assert h.of("jobs")[-1]["items"] == []
+    await h.played()
+    assert h.s.mode == "dictate" and h.s.state == "listening"
+
+
+async def test_announcement_wakes_from_sleep_into_listening():
+    h = Harness(runs=[["<BLOCK>", T("Bitti.")]])
+    await start_background(h)
+    await h.quiet(IDLE)
+    assert h.s.mode == "sleep"
+    h.agent.block.set()
+    await asyncio.sleep(0.01)
+    await h.quiet(ANNOUNCE)
+    assert "Patron, piyasayı incele bitti." in h.spoken()
+    await h.played()
+    assert h.s.mode == "dictate"  # cevap vermek için yeniden "ULTRON" demeye gerek yok
+
+
+async def test_announcement_waits_for_dictation_and_foreground_work():
+    h = Harness(runs=[["<BLOCK>", T("Arka bitti.")], ["<BLOCK>", T("Ön bitti.")]])
+    await start_background(h)
+    await h.say("ikinci iş")
+    h.agent.block.set()
+    await asyncio.sleep(0.01)
+    await h.quiet(ANNOUNCE - 1)
+    assert "Patron, piyasayı incele bitti." not in h.spoken()  # Patron dikte ediyor
+    await h.say("hadi")
+    await h.done()
+    await h.quiet(ANNOUNCE)
+    spoken = h.spoken()
+    assert spoken.index("Ön bitti.") < spoken.index("Patron, piyasayı incele bitti.")
+
+
+async def test_background_limit_is_two():
+    h = Harness(runs=[["<BLOCK>"], ["<BLOCK>"]])
+    await start_background(h, "birinci iş, bitince haber ver")
+    await start_background(h, "ikinci iş, arka planda yap")
+    await start_background(h, "üçüncü iş, bitince haber ver")
+    assert len(h.agent.calls) == 2 and h.spoken()[-1] == BG_FULL_TEXT
+
+
+async def test_jobs_query_lists_running_jobs():
+    h = Harness(runs=[["<BLOCK>"]])
+    await h.say("Ultron", "arka planda ne var", "hadi")
+    await h.played()
+    assert h.spoken() == [BG_NONE_TEXT] and h.agent.calls == []
+    await start_background(h)
+    await h.say("arka planda ne var", "hadi")
+    await h.played()
+    assert h.spoken()[-1] == "Arka planda 1 iş var: piyasayı incele."
+
+
+async def test_stop_job_by_name():
+    h = Harness(runs=[["<BLOCK>", T("Bitti.")]])
+    await start_background(h, "araştırma yap konu yapay zekâ, bitince haber ver")
+    job_key = h.agent.keys[0]
+    await h.say("araştırmayı durdur", "hadi")
+    await h.played()
+    assert h.agent.abort_keys == [job_key]
+    assert h.spoken()[-1] == "araştırma yap konu durduruldu, Patron."
+    assert h.of("jobs")[-1]["items"] == [] and len(h.agent.calls) == 1
+    h.agent.block.set()
+    await h.quiet(ANNOUNCE)
+    assert "Patron, araştırma yap konu bitti." not in h.spoken()
+
+
+async def test_ultron_dur_stops_only_foreground():
+    h = Harness(runs=[["<BLOCK>", T("Arka.")], ["<BLOCK>", T("Ön.")]])
+    await start_background(h)
+    bg_task = next(iter(h.s._jobs.list())).task
+    await h.say("uzun ön plan işi", "hadi")
+    await asyncio.sleep(0.01)
+    await h.say("ULTRONDUR")
+    assert h.agent.abort_keys == [None] and not bg_task.done()
+
+
+async def test_background_approval_is_asked_through_the_queue():
+    h = Harness(runs=[[AgentEvent("approval", call_id="a9", text="python x.py"), "<BLOCK>", T("Bitti.")]])
+    await start_background(h)
+    await h.quiet(ANNOUNCE)
+    assert h.spoken()[-1] == f"{APPROVE_ASK_TEXT} python x.py" and h.s.mode == "approve"
+    await h.played()
+    await h.say("evet")
+    assert h.agent.resolved == [("a9", True)] and h.s.mode == "dictate"
+
+
+async def test_background_approval_silence_denies():
+    h = Harness(runs=[[AgentEvent("approval", call_id="a9", text="python x.py"), "<BLOCK>"]])
+    await start_background(h)
+    await h.quiet(ANNOUNCE)
+    await h.played()
+    await h.quiet(IDLE)
+    assert h.agent.resolved == [("a9", False)]
+
+
+async def test_failed_background_job_is_announced():
+    h = Harness(runs=[[]])
+    h.agent.fail = None
+    await start_background(h)
+    h.agent.fail = CoreUnavailable("koptu")
+    await start_background(h, "ikinci iş, bitince haber ver")
+    await h.quiet(ANNOUNCE)
+    assert "Patron, ikinci iş tamamlanamadı." in h.spoken()
+
+
+async def test_gpu_freed_after_long_busy_is_announced():
+    h = Harness(gpu=[True, False], gpu_poll_s=2 * 0.032, gpu_long_s=0)
+    await h.quiet(2)
+    await h.quiet(2)
+    await h.quiet(ANNOUNCE)
+    assert h.spoken() == [GPU_FREE_TEXT]
+
+
+async def test_gpu_short_busy_is_not_announced():
+    h = Harness(gpu=[True, False], gpu_poll_s=2 * 0.032, gpu_long_s=300)
+    await h.quiet(4 + ANNOUNCE)
+    assert h.spoken() == []

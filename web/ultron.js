@@ -127,6 +127,9 @@ function onMessage(ev) {
     case "work":
       hud.onWork(m);
       break;
+    case "jobs":
+      hud.onJobs(m.items);
+      break;
     case "audio":
       enqueue(m.id, m.text, m.wav_b64);
       break;

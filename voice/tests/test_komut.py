@@ -1,7 +1,17 @@
 """Sesli komutlar: uyandırma kelimesi, HADİ, dur, iptal, yardımcı, evet/hayır."""
 import pytest
 
-from voice.komut import find_wake, helper_command, is_cancel, is_stop, split_go, yes_no
+from voice.komut import (
+    background_request,
+    find_wake,
+    helper_command,
+    is_cancel,
+    is_stop,
+    jobs_query,
+    split_go,
+    stop_job,
+    yes_no,
+)
 
 
 @pytest.mark.parametrize("text,rest", [
@@ -78,3 +88,29 @@ def test_yes_must_be_a_short_answer():
     assert yes_no("evet çalıştır") is True
     assert yes_no("tamam geliyorum bir dakika bekle çayı da getir") is None
     assert yes_no("hayır hayır sakın çalıştırma onu şimdi bekle biraz") is False  # hayır her uzunlukta geçerli
+
+
+
+@pytest.mark.parametrize("text,out", [
+    ("piyasayı incele, bitince haber ver", (True, "piyasayı incele")),
+    ("Bitince bana haber ver: config yaz", (True, "config yaz")),
+    ("şu raporu arka planda hazırla", (True, "şu raporu hazırla")),
+    ("bunu arka plana al ve videoları listele", (True, "ve videoları listele")),
+    ("config yaz", (False, "config yaz")),
+    ("bitince ne olacak anlat", (False, "bitince ne olacak anlat")),
+])
+def test_background_request(text, out):
+    assert background_request(text) == out
+
+
+def test_jobs_query():
+    assert jobs_query("arka planda ne var") and jobs_query("Arka planda neler çalışıyor?")
+    assert not jobs_query("arka planda yap şunu") and not jobs_query("ne var ne yok")
+
+
+@pytest.mark.parametrize("text,out", [
+    ("araştırmayı durdur", "araştırma"), ("Piyasa işini iptal et", "piyasa"), ("raporu durdur", "rapor"),
+    ("durdur", None), ("bunu yap", None), ("ULTRON dur", None),
+])
+def test_stop_job(text, out):
+    assert stop_job(text) == out

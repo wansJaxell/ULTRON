@@ -215,7 +215,9 @@ class GatewayAgent:
         self._helper_idle = helper_idle_timeout
         self.local_key = f"{LOCAL_KEY}-{session_tag or time.strftime('%Y%m%d-%H%M%S')}"
         self._prepared = -1  # hangi bağlantı için hazırlandı
-        self._active: tuple[str, str] | None = None  # (oturum anahtarı, iş kimliği)
+        self._active: dict[str, str] = {}  # oturum anahtarı -> etkin iş kimliği
+        self._fg: tuple[str, str] | None = None  # son ön plan işi (oturum, iş)
+        self._created: set[str] = set()  # bu bağlantıda açılmış ek oturumlar (arka plan)
 
     def _read_memo(self) -> str:
         try:
@@ -239,6 +241,7 @@ class GatewayAgent:
             return
         os.makedirs(self._folder, exist_ok=True)
         await self._create(self.local_key)
+        self._created = set()
         self._prepared = self._gw.generation
 
     async def _create(self, key: str) -> None:
@@ -253,12 +256,22 @@ class GatewayAgent:
             log.warning("gateway hazır değil: %s", e)
             return False
 
-    async def run(self, text: str, *, helper: bool = False, notes=()) -> AsyncIterator[AgentEvent]:
+    async def run(self, text: str, *, helper: bool = False, notes=(), key: str | None = None) -> AsyncIterator[AgentEvent]:
         try:
             await self._ready()
         except GatewayError as e:
             raise CoreUnavailable(str(e)) from e
         message = build_message(text, [klasor.context_note(self._folder), *notes], helper=helper)
+        if key is not None:  # arka plan işi: kendi oturumunda, yerel modelle
+            if key not in self._created:
+                try:
+                    await self._create(key)
+                except GatewayError as e:
+                    raise CoreUnavailable(f"arka plan oturumu açılamadı: {e}") from e
+                self._created.add(key)
+            async for ev in self._stream(key, message, self._idle_timeout, self._idle_timeout, helper=False, background=True):
+                yield ev
+            return
         if not helper:
             async for ev in self._stream(self.local_key, message, self._idle_timeout, self._idle_timeout, helper=False):
                 yield ev
@@ -293,12 +306,14 @@ class GatewayAgent:
         raise CoreUnavailable(last)
 
     async def _stream(
-        self, key: str, message: str, first_timeout: float, idle_timeout: float, *, helper: bool
+        self, key: str, message: str, first_timeout: float, idle_timeout: float, *, helper: bool, background: bool = False
     ) -> AsyncIterator[AgentEvent]:
         """Bir işi başlat ve olaylarını ver. İlk olaydan önce susarsa/hata verirse _NoAnswer."""
         run_id = f"ultron-{uuid.uuid4()}"
         queue = self._gw.listen(run_id)
-        self._active = (key, run_id)
+        self._active[key] = run_id
+        if not background:
+            self._fg = (key, run_id)
         started = False
         try:
             try:
@@ -309,7 +324,7 @@ class GatewayAgent:
                 try:
                     item = await asyncio.wait_for(queue.get(), idle_timeout if started else first_timeout)
                 except asyncio.TimeoutError as e:
-                    await self.abort()
+                    await self.abort(key=key)
                     if not started and helper:
                         raise _NoAnswer("cevap vermiyor") from e
                     raise CoreUnavailable("zaman aşımı: ajandan uzun süredir haber yok") from e
@@ -348,13 +363,21 @@ class GatewayAgent:
                     yield ev
         finally:
             self._gw.unlisten(run_id)
-            if self._active == (key, run_id):
-                self._active = None
+            if self._active.get(key) == run_id:
+                del self._active[key]
+            if self._fg == (key, run_id):
+                self._fg = None
 
-    async def abort(self) -> None:
-        if self._active is None:
-            return
-        key, run_id = self._active
+    async def abort(self, key: str | None = None) -> None:
+        """Etkin işi durdur: key verilirse o oturumun işini, verilmezse son ön plan işini."""
+        if key is None:
+            if self._fg is None:
+                return
+            key, run_id = self._fg
+        else:
+            run_id = self._active.get(key)
+            if run_id is None:
+                return
         with contextlib.suppress(CoreUnavailable, GatewayError):
             await self._gw.call("chat.abort", {"sessionKey": key, "runId": run_id})
 

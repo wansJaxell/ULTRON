@@ -109,3 +109,64 @@ def yes_no(text: str) -> bool | None:
             # Onay kısa bir cevap olmalı: başkasıyla konuşurken geçen "tamam" bir komutu onaylamasın.
             return True if len(words) <= MAX_YES_WORDS else None
     return None
+
+
+# --- arka plan işleri ---------------------------------------------------------
+import re  # noqa: E402
+
+_BG = re.compile(
+    r"\b(?:bitince|bitirince|bittiğinde|bitirdiğinde)\s+(?:bana\s+)?haber\s+ver\w*"
+    r"|(?:\bbunu\s+)?\barka\s+plana\s+al\w*"
+    r"|\barka\s+planda\b",
+    re.I,
+)
+_GENERIC = {"işini", "işi", "görevini", "görevi", "işlemi", "işlemini"}
+
+
+def _lower(text: str) -> str:
+    return text.replace("İ", "i").replace("I", "ı").lower()
+
+
+def strip_wake(text: str) -> str:
+    """Söz "ULTRON" ile başlıyorsa onu at (dinleme penceresinde "Ultron, şunu yap" denince)."""
+    words = text.split()
+    if not words:
+        return text
+    found, rest = find_wake(words[0])
+    if not found:
+        return text
+    return " ".join([rest, *words[1:]]).strip(" ,.")
+
+
+def background_request(text: str) -> tuple[bool, str]:
+    """"…, bitince haber ver" / "arka planda …" -> (True, temizlenmiş görev)."""
+    if not _BG.search(text):
+        return False, text
+    task = _BG.sub(" ", text)
+    task = re.sub(r"\s+", " ", task).strip(" ,.:;")
+    task = re.sub(r"\s+([,.:;])", r"\1", task)
+    return True, task
+
+
+def jobs_query(text: str) -> bool:
+    t = _norm(text)
+    return "arka planda" in t and any(k in t for k in ("ne var", "neler", "ne calis", "ne yapiyor", "durum"))
+
+
+def stop_job(text: str) -> str | None:
+    """"araştırmayı durdur" -> "araştırma"; "piyasa işini iptal et" -> "piyasa"."""
+    words = [w.strip(".,!?:;") for w in _lower(text).split()]
+    for i, w in enumerate(words):
+        if w not in ("durdur", "iptal") or i == 0:
+            continue
+        j = i - 1
+        if words[j] in _GENERIC and j > 0:
+            j -= 1
+        name = words[j]
+        for suffix in ("yı", "yi", "yu", "yü", "nı", "ni", "nu", "nü"):
+            if name.endswith(suffix) and len(name) > 4:
+                return name[:-2]
+        if name[-1:] in ("ı", "i", "u", "ü") and len(name) > 4:
+            return name[:-1]
+        return name
+    return None

@@ -213,6 +213,11 @@ export function createHud() {
     while (ops.length > MAX_OPS) ops.shift();
     renderOps();
   }
+  function onJobs(items) {
+    const el = $("ops-jobs");
+    el.textContent = items && items.length ? `${items.length} · ${items.map((j) => j.name).join(", ")}` : "—";
+    el.dataset.bad = "";
+  }
   function onWork(m) {
     if (m.folder) $("ops-folder").textContent = m.folder;
     if (m.active === undefined) return;
@@ -312,6 +317,7 @@ export function createHud() {
     onMetrics,
     onStatus,
     onActivity,
+    onJobs,
     onWork,
     setState,
     setAnalysers(m, o) {
