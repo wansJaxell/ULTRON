@@ -116,7 +116,7 @@ class Harness:
                          listen_s=kw.get('listen_s', IDLE * 0.032), announce_s=ANNOUNCE * 0.032,
                          gpu_poll_s=kw.get("gpu_poll_s", 1000.0), gpu_long_s=kw.get("gpu_long_s", 300.0),
                          researcher=kw.get("researcher"), notebook=kw.get("notebook"),
-                         vault_search=kw.get("vault_search"))
+                         vault_search=kw.get("vault_search"), image_maker=kw.get("image_maker"))
 
     async def events(self, *evs):
         for e in evs:
@@ -851,3 +851,23 @@ async def test_vault_question_without_hits_says_so_to_the_model():
     await h.say("Ultron", "notlarda uzay gemisi ile ilgili ne var", "hadi")
     await h.done()
     assert any("hiçbir not bulunamadı" in n for n in h.agent.calls[0]["notes"])
+
+
+
+# ---- görsel üretimi ----
+
+
+async def test_image_request_runs_in_background_with_image_maker():
+    maker = FakeResearcher([AgentEvent("tool_start", call_id="g1", tool="image_generate", args={"prompt": "a red robot"}),
+                            AgentEvent("tool_end", call_id="g1", tool="image_generate"),
+                            T("Görsel hazır, görseller klasörüne kaydettim.")])
+    h = Harness(image_maker=maker)
+    await h.say("Ultron", "karanlık odada kırmızı bir robot çiz", "hadi")
+    await asyncio.sleep(0.01)
+    await h.played()
+    assert maker.calls[0][0] == "karanlık odada kırmızı bir robot çiz" and h.agent.calls == []
+    assert h.spoken()[0] == BG_STARTED_TEXT
+    await h.quiet(ANNOUNCE)
+    assert h.spoken()[1] == "Patron, karanlık odada kırmızı görseli bitti."
+    act = [a for a in h.of("activity") if a["id"] == "g1"][0]
+    assert act["label"] == "üretiyor" and "a red robot" in act["target"]

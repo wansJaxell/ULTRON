@@ -24,6 +24,8 @@ from voice.komut import (
     background_request,
     find_wake,
     helper_command,
+    image_request,
+    image_topic,
     is_cancel,
     is_stop,
     jobs_query,
@@ -109,6 +111,7 @@ class Session:
         researcher: Any = None,
         notebook: Callable[[str], Awaitable[str]] | None = None,
         vault_search: Callable[[str], list] | None = None,
+        image_maker: Any = None,
     ) -> None:
         self._send = send
         self._ep = endpointer
@@ -155,6 +158,7 @@ class Session:
         self._research = researcher
         self._notebook = notebook  # notu kasaya yazar, dosya yolunu döner
         self._vault_search = vault_search  # kasada kelime araması: [(yol, alıntı)]
+        self._images = image_maker  # ComfyUI ile görsel üretimi (arka plan işi)
         self._announcements: deque[dict] = deque()  # {"sentences": [...]} ya da {"approval": (id, metin, kim)}
         self._quiet = 0  # son sesten bu yana sessiz çerçeve
         self._gpu_frames = 0
@@ -435,6 +439,13 @@ class Session:
         question = research_request(task) if self._research is not None else None
         if question:  # araştırma her zaman arka planda yürür
             job = self._jobs.start(question, f"{research_topic(question)} araştırması", runner=self._research.run)
+            await self._say(BG_FULL_TEXT if job is None else BG_STARTED_TEXT)
+            if job is not None:
+                await self._send_jobs()
+            return True
+        image = image_request(task) if self._images is not None else None
+        if image:  # görsel her zaman arka planda yürür (GPU sırası kodda)
+            job = self._jobs.start(image, f"{image_topic(image)} görseli", runner=self._images.run)
             await self._say(BG_FULL_TEXT if job is None else BG_STARTED_TEXT)
             if job is not None:
                 await self._send_jobs()

@@ -145,7 +145,7 @@ Her adım kendi testleri ve canlı denemesiyle biter; bir adım çalışmazsa so
 | Tarayıcı | Kuruldu | Chrome açıldı, YouTube yüklendi; yerel model sonraki adımı yapmadan turu bitiriyor, yardımcı web aramasını tercih etti |
 | Not kasası | Bitti | Not yazma + derleme çalışıyor; kasa araması kodda (ajan kendi başına 140 sn'de buldu) |
 | Fare ve klavye | Kuruldu | Sürücü hazır (computer.status available); yerel model aracı çağırmadı. Tıklama/yazma canlı denenmedi (Patron'un masaüstü) |
-| ComfyUI | Bekliyor | Patron'un Flux schnell iş akışını API biçiminde dışa aktarması gerekiyor |
+| ComfyUI | Bitti | OpenClaw eklentisi yerine doğrudan ComfyUI API (karar: GPU sırası ve istem kodda). İş akışı voice/comfy/flux_schnell_api.json (GGUF Q4, 4 adım, 1024²). Türkçe istek → yardımcı çevirdi → 118 sn'de görsel (ComfyUI'yi ULTRON başlattı). İlk denemede ComfyUI RAM yetmezliğiyle çöktü; her görselden sonra /free ile modeller boşaltılıyor. |
 
 Ek bulgular:
 - OpenClaw `tools.invoke` yolu deep_research'e fazladan alan ekliyor ve şema reddediyor; eklentinin kendi `deep-research.view.v1.*` yöntemleri kullanılıyor.

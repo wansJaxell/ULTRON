@@ -20,6 +20,7 @@ Bilgisayarında çalışan, "ULTRON" deyince uyanan, söylediğin işi **gerçek
 | "…, **bitince haber ver**" / "**arka planda** …" | İşi arka planda başlatır (en fazla 2); sen başka şeyler konuşabilirsin, bitince kendisi haber verir. |
 | "Arka planda ne var?" / "araştırmayı durdur" | Çalışan arka plan işlerini sayar / adı geçeni durdurur. |
 | "… **araştır**" | Derin araştırma: kaynakları tarar, kaynaklı rapor yazar (`arastirmalar/`), bitince özetini okur. |
+| "… **çiz**" / "… görseli üret" | ComfyUI ile görsel üretir (Flux schnell), `gorseller/<tarih>/` altına kaydeder. Video işin çalışıyorsa sırada bekler. |
 | "Şunu **not al**: …" / "kasaya yaz: …" | Notu not kasasına (`kasa/`, Obsidian uyumlu) yazar. |
 | "**Kasada** X hakkında ne var?" | Kasayı arar, bulunan notlarla cevap verir. |
 

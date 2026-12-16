@@ -58,6 +58,14 @@ class _Runtime:
             synthesize=lambda prompt: self.agent.run(prompt, helper=True, plain=True),
             on_report=lambda path: self._spawn_ingest(path),
         )
+        from voice.gorsel import ComfyHttp, ImageMaker
+
+        self.images = ImageMaker(
+            ComfyHttp(),
+            workflow_path=str(Path(__file__).with_name("comfy") / "flux_schnell_api.json"),
+            folder=self.cfg["calisma_klasoru"],
+            translate=self._translate_prompt,
+        )
         log.info("konuşma tanıma modeli yükleniyor…")
         self._ingest_tasks: set = set()
         self.transcriber = stt.Transcriber()
@@ -91,7 +99,23 @@ class _Runtime:
             researcher=self.researcher,
             notebook=self.notebook,
             vault_search=lambda query: kasa_search(self.cfg["calisma_klasoru"], query),
+            image_maker=self.images,
         )
+
+    async def _translate_prompt(self, request: str) -> str:
+        """Görsel isteğini İngilizce isteme çevir: önce yardımcı (GPU'ya model yüklemez), olmazsa yerel."""
+        from voice.gorsel import TRANSLATE_PROMPT
+
+        for helper in (True, False):
+            try:
+                said = [ev.text async for ev in self.agent.run(TRANSLATE_PROMPT + request, helper=helper, plain=True)
+                        if ev.kind == "text"]
+                text = " ".join("".join(said).split())
+                if text:
+                    return text
+            except Exception as e:
+                log.warning("istem çevrilemedi (%s): %s", "yardımcı" if helper else "yerel", e)
+        return request
 
     async def notebook(self, text: str) -> str:
         """Notu kasaya yaz (kod yazar), sonra kasaya derlemeyi arka planda başlat."""

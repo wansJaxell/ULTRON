@@ -5,6 +5,8 @@ from voice.komut import (
     background_request,
     find_wake,
     helper_command,
+    image_request,
+    image_topic,
     is_cancel,
     is_stop,
     jobs_query,
@@ -156,3 +158,22 @@ def test_note_request(text, out):
 ])
 def test_vault_query(text, out):
     assert vault_query(text) == out
+
+
+
+@pytest.mark.parametrize("text,out", [
+    ("karanlık odada kırmızı bir robot çiz", "karanlık odada kırmızı bir robot çiz"),
+    ("bana uzayda süzülen bir gemi görseli üret", "bana uzayda süzülen bir gemi görseli üret"),
+    ("şu sahne için resim oluştur: yağmurlu İstanbul gecesi", "şu sahne için resim oluştur: yağmurlu İstanbul gecesi"),
+    ("görsel", None),
+    ("bu kodu çalıştır", None),
+    ("resmi kasaya kaydet", None),
+])
+def test_image_request(text, out):
+    assert image_request(text) == out
+
+
+
+def test_image_topic():
+    assert image_topic("karanlık odada kırmızı bir robot çiz") == "karanlık odada kırmızı"
+    assert image_topic("bana uzayda süzülen bir gemi görseli üret") == "uzayda süzülen gemi"

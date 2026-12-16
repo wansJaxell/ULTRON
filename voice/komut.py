@@ -219,3 +219,31 @@ def vault_query(text: str) -> str | None:
     rest = text[m.end():].strip(" ?.!")
     rest = re.sub(r"\s+(?:ne\s+var|neler\s+var|ne\s+yazıyor)\s*$", "", rest, flags=re.I).strip(" ,")
     return rest or None
+
+
+_IMAGE = re.compile(
+    r"\b(?:çiz|çizer\s+misin|görsel\w*\s+(?:üret|oluştur|yap|çiz)\w*|resim\w*\s+(?:üret|oluştur|yap|çiz)\w*|"
+    r"(?:üret|oluştur|yap)\w*\s+(?:bir\s+)?(?:görsel|resim))\b",
+    re.I,
+)
+
+
+def image_request(text: str) -> str | None:
+    """"… çiz", "… görseli üret", "… için resim oluştur" -> görsel tarifi (sözün kendisi)."""
+    if len(text.split()) < 3 or not _IMAGE.search(text):
+        return None
+    return text.strip()
+
+
+
+def image_topic(text: str, words: int = 3) -> str:
+    """Görsel isteğinden kısa ad: komut ve dolgu kelimeleri atılır."""
+    skip = ("çiz", "görsel", "resim", "üret", "oluştur", "yap")
+    filler = {"bana", "bir", "için", "şu", "bu", "sahne", "lütfen", "ultron", "misin", "mısın"}
+    kept = []
+    for w in text.split():
+        lw = _lower(w.strip(".,!?:;"))
+        if not lw or lw in filler or lw.startswith(skip):
+            continue
+        kept.append(w.strip(".,!?:;"))
+    return " ".join(kept[:words])
