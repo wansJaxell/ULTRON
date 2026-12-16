@@ -41,8 +41,10 @@ def _clip(text: str) -> str:
 
 def describe(tool: str, args: dict) -> tuple[str, str]:
     """(tür, hedef): hedef dosya adı, komut, arama sözü ya da site adıdır."""
-    kind = _KIND.get(tool, "other")
     args = args if isinstance(args, dict) else {}
+    if tool == "dispatch_action" and isinstance(args.get("id"), str):  # OpenClaw'ın araç sarmalayıcısı
+        return describe(args["id"], args.get("args") if isinstance(args.get("args"), dict) else {})
+    kind = _KIND.get(tool, "other")
     if kind in ("write", "edit", "read"):
         return kind, _clip(_short_path(_first(args, "path", "file_path", "filePath", "file")))
     if kind == "exec":

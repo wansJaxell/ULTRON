@@ -481,3 +481,36 @@ async def test_plain_helper_run_sends_text_without_work_prompt(tmp_path):
         assert msg == "Şu alıntıları özetle."
         assert agent.helper_models == ["nv/a/bir", "nv/b/iki"]
         await gw.close()
+
+
+
+async def test_plugin_approval_is_surfaced_and_resolved_with_its_own_method(tmp_path):
+    async with FakeGateway() as fake:
+        fake.scenario = lambda run, key: [
+            {"event": "plugin.approval.requested", "payload": {"id": "plugin:abc", "request": {
+                "description": 'Tarayıcıda yaz: "lofi"', "runId": run, "sessionKey": key, "toolName": "browser"}}},
+            chat(run, "final"),
+        ]
+        gw, agent = make(fake, folder=str(tmp_path))
+        events = [e async for e in agent.run("yaz")]
+        assert [(e.kind, e.call_id, e.text, e.tool) for e in events] == [("approval", "plugin:abc", 'Tarayıcıda yaz: "lofi"', "plugin")]
+        await agent.resolve("plugin:abc", True)
+        assert fake.sent("plugin.approval.resolve") == [{"id": "plugin:abc", "decision": "allow-once"}]
+        assert fake.sent("exec.approval.resolve") == []
+        assert "approvals" in fake.sent("connect")[0]["caps"]
+        await gw.close()
+
+
+
+async def test_dispatch_wrapper_tool_events_are_skipped(tmp_path):
+    async with FakeGateway() as fake:
+        fake.scenario = lambda run, key: [
+            tool_ev(run, "start", "dispatch_action", "w1", args={"id": "browser", "args": {"action": "open"}}),
+            tool_ev(run, "start", "browser", "b1", args={"action": "open"}),
+            tool_ev(run, "result", "browser", "b1", isError=False),
+            tool_ev(run, "result", "dispatch_action", "w1", isError=False),
+            chat(run, "final"),
+        ]
+        gw, agent = make(fake, folder=str(tmp_path))
+        assert await collect(agent, "aç") == [("tool_start", "browser"), ("tool_end", "browser")]
+        await gw.close()

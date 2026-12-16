@@ -1,0 +1,8 @@
+{
+  "id": "ultron-onay",
+  "name": "ULTRON Sesli Onay",
+  "description": "Tarayıcı ve masaüstü eylemlerinden önce Patron'un sesli onayını ister.",
+  "categories": ["other"],
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

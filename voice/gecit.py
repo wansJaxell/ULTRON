@@ -24,7 +24,8 @@ PROTOCOL = 4
 SCOPES = ["operator.read", "operator.write", "operator.approvals", "operator.admin"]
 # tool-events: araç olayları; exec-approvals: komut onayı bize sorulur (yoksa sessizce reddedilir);
 # chat-only-assistant-text: metin yalnızca "chat" olaylarıyla gelir (çift okuma olmaz).
-CAPS = ["tool-events", "exec-approvals", "chat-only-assistant-text"]
+# approvals: eklenti onayları (tarayıcı/masaüstü sesli onay geçidi) da bize sorulur.
+CAPS = ["tool-events", "exec-approvals", "approvals", "chat-only-assistant-text"]
 # Oturum anahtarı önekleri. Küçük modeller uzun geçmişte kendi eski (bazen yanlış) sözlerine inanıp
 # iş yapmadan "bitti" diyebiliyor; bu yüzden geçmiş kısa tutulur:
 LOCAL_KEY = "agent:main:ultron-ses"  # + "-<açılış damgası>": ULTRON her açılışta temiz oturumla başlar
@@ -80,9 +81,9 @@ class Gateway:
             if self._ws is not None:
                 return
             try:
-                ws = await asyncio.wait_for(websockets.connect(self._url, max_size=32 * 1024 * 1024), 5)
+                ws = await asyncio.wait_for(websockets.connect(self._url, max_size=32 * 1024 * 1024), 15)
                 req_id = str(uuid.uuid4())
-                await asyncio.wait_for(ws.recv(), 5)  # connect.challenge (token yolunda imza gerekmez)
+                await asyncio.wait_for(ws.recv(), 15)  # connect.challenge (token yolunda imza gerekmez)
                 await ws.send(json.dumps({
                     "type": "req", "id": req_id, "method": "connect",
                     "params": {
@@ -356,12 +357,18 @@ class GatewayAgent:
                         raise CoreUnavailable(detail)
                 elif event == "agent" and p.get("stream") == "tool":
                     d = p.get("data") or {}
-                    if d.get("phase") == "start":
+                    if d.get("name") == "dispatch_action":
+                        pass  # sarmalayıcı: içindeki asıl araç ayrıca bildirilir, satır iki kez çıkmasın
+                    elif d.get("phase") == "start":
                         out.append(AgentEvent("tool_start", call_id=str(d.get("toolCallId", "")), tool=str(d.get("name", "")),
                                               args=d.get("args") if isinstance(d.get("args"), dict) else {}))
                     elif d.get("phase") == "result":
                         out.append(AgentEvent("tool_end", call_id=str(d.get("toolCallId", "")), tool=str(d.get("name", "")),
                                               ok=not d.get("isError")))
+                elif event == "plugin.approval.requested":
+                    request = p.get("request") or {}
+                    out.append(AgentEvent("approval", call_id=str(p.get("id", "")), tool="plugin",
+                                          text=str(request.get("description") or request.get("title") or "")))
                 elif event == "exec.approval.requested":
                     request = p.get("request") or {}
                     out.append(AgentEvent("approval", call_id=str(p.get("id", "")), text=str(request.get("command", ""))))
@@ -392,4 +399,5 @@ class GatewayAgent:
     async def resolve(self, approval_id: str, allow: bool) -> None:
         """Komut onayı: bir kez izin ver ya da reddet."""
         with contextlib.suppress(CoreUnavailable, GatewayError):
-            await self._gw.call("exec.approval.resolve", {"id": approval_id, "decision": "allow-once" if allow else "deny"})
+            method = "plugin.approval.resolve" if approval_id.startswith("plugin:") else "exec.approval.resolve"
+            await self._gw.call(method, {"id": approval_id, "decision": "allow-once" if allow else "deny"})

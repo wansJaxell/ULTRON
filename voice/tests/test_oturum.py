@@ -8,6 +8,7 @@ from voice.oturum import (
     APPROVE_ASK_TEXT,
     APPROVE_TIMEOUT_TEXT,
     APPROVE_UNCLEAR_TEXT,
+    PLUGIN_ASK_TEXT,
     ASK_HELPER_TEXT,
     BG_FULL_TEXT,
     BG_NONE_TEXT,
@@ -791,3 +792,16 @@ async def test_research_can_be_stopped_by_name():
     await h.say("araştırmayı durdur", "hadi")
     await h.played()
     assert h.spoken()[-1] == "kuantum bilgisayarları araştırması durduruldu, Patron."
+
+
+
+async def test_plugin_approval_is_asked_in_plain_words():
+    h = Harness(runs=[[AgentEvent("approval", call_id="plugin:1", text='Tarayıcıda yaz: "lofi müzik"', tool="plugin"), "<BLOCK>", T("Yazdım.")]])
+    await h.say("Ultron", "youtube'da lofi müzik ara", "hadi")
+    await asyncio.sleep(0.01)
+    assert h.spoken()[-1] == f'{PLUGIN_ASK_TEXT} Tarayıcıda yaz: "lofi müzik"'
+    line = h.of("activity")[-1]
+    assert line["label"] == "ONAY BEKLİYOR" and "lofi" in line["target"]
+    await h.played()
+    await h.say("evet")
+    assert h.agent.resolved == [("plugin:1", True)]

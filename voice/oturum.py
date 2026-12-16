@@ -50,6 +50,7 @@ HELPER_DOWN_TEXT = "Yardımcıya ulaşamadım, Patron."
 HELPER_NO_ACTION_TEXT = "Dikkat, Patron: yardımcı hiçbir işlem yapmadı."
 APPROVE_ASK_TEXT = "Şu komutu çalıştırayım mı, Patron?"
 APPROVE_UNCLEAR_TEXT = "Evet ya da hayır de, Patron."
+PLUGIN_ASK_TEXT = "Şunu yapayım mı, Patron?"
 APPROVE_TIMEOUT_TEXT = "Cevap gelmedi, komutu çalıştırmadım."
 BG_STARTED_TEXT = "Başladım, bitince haber vereceğim, Patron."
 BG_FULL_TEXT = "Arka planda zaten iki iş çalışıyor, Patron. Birinin bitmesini bekle."
@@ -381,7 +382,7 @@ class Session:
             line["target"] = f"[{job.name}] {line['target']}"
             await self._send(line)
         elif ev.kind == "approval":
-            self._announcements.append({"approval": (ev.call_id, ev.text, "YEREL")})
+            self._announcements.append({"approval": (ev.call_id, ev.text, "YEREL", ev.tool or "exec")})
         elif ev.kind == "note":
             await self._warn(who="YEREL", label="UYARI", target=f"[{job.name}] {ev.text}")
 
@@ -494,13 +495,14 @@ class Session:
             await self._dictated(text)
 
     # --- komut onayı ---------------------------------------------------------
-    async def _ask_approval(self, approval_id: str, command: str, who: str) -> None:
+    async def _ask_approval(self, approval_id: str, command: str, who: str, kind: str = "exec") -> None:
         self._approval = (approval_id, command, who)
         self.mode = "approve"
         self._idle = 0
         await self._send(self._approval_line("ONAY BEKLİYOR", phase="start", ok=True))
         await self._cue("ask")
-        await self._speak(f"{APPROVE_ASK_TEXT} {_clip(command, 80)}")
+        question = PLUGIN_ASK_TEXT if kind == "plugin" else APPROVE_ASK_TEXT
+        await self._speak(f"{question} {_clip(command, 160 if kind == 'plugin' else 80)}")
 
     def _approval_line(self, label: str, *, phase: str, ok: bool) -> dict:
         approval_id, command, who = self._approval
@@ -592,7 +594,7 @@ class Session:
                         stats.tool_errors += 1
                     await self._send(entry(ev.call_id, tool, args, phase="end", ok=ev.ok, who=who, now=_clock()))
                 elif ev.kind == "approval":
-                    await self._ask_approval(ev.call_id, ev.text, who)
+                    await self._ask_approval(ev.call_id, ev.text, who, ev.tool or "exec")
                 elif ev.kind == "note":  # ör. yardımcı modeli cevap vermedi, sıradaki deneniyor
                     await self._warn(who=who, label="UYARI", target=ev.text)
             for sentence in splitter.flush():

@@ -103,3 +103,9 @@ def test_research_labels():
     e = entry("d1", "deep_research", {"query": "elektrikli araç satışları"}, phase="start", who="YEREL", now="t")
     assert (e["kind"], e["label"], e["target"]) == ("research", "araştırıyor", "elektrikli araç satışları")
     assert entry("d1", "deep_research", {"query": "x"}, phase="end", who="YEREL", now="t")["label"] == "araştırdı"
+
+
+
+def test_dispatch_action_wrapper_is_unwrapped():
+    args = {"id": "browser", "args": {"action": "act", "kind": "type", "text": "lofi"}}
+    assert describe("dispatch_action", args) == describe("browser", args["args"])
