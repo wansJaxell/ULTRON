@@ -133,3 +133,20 @@ Her adım kendi testleri ve canlı denemesiyle biter; bir adım çalışmazsa so
 - **Varsayılan iş akışı:** Flux schnell (en hızlı).
 - **Arka plan sınırı:** aynı anda en fazla 2 iş.
 - **Tarayıcıda serbest olanlar:** gezinme ve okuma onaysız; form gönderme ve indirme onaylı.
+
+
+## Uygulama sonuçları (16 Aralık 2026)
+
+| Özellik | Durum | Canlıda görülen |
+|---|---|---|
+| Arka plan + kendiliğinden konuşma | Bitti | Birim testlerle; sesli canlı deneme yapılmadı |
+| Derin araştırma | Bitti | Eklentinin değerlendirme adımı hiçbir modelle (NVIDIA ve yerel) bulgu üretmedi; ULTRON toplanan kaynak alıntılarını yardımcıya özetletiyor. 58 sn'de 12 kaynaklı, işaretli özet. |
+| Sesli onay geçidi | Bitti | Ajan tarayıcıda yazmak istedi → plugin.approval.requested → red → eylem yapılmadı |
+| Tarayıcı | Kuruldu | Chrome açıldı, YouTube yüklendi; yerel model sonraki adımı yapmadan turu bitiriyor, yardımcı web aramasını tercih etti |
+| Not kasası | Bitti | Not yazma + derleme çalışıyor; kasa araması kodda (ajan kendi başına 140 sn'de buldu) |
+| Fare ve klavye | Kuruldu | Sürücü hazır (computer.status available); yerel model aracı çağırmadı. Tıklama/yazma canlı denenmedi (Patron'un masaüstü) |
+| ComfyUI | Bekliyor | Patron'un Flux schnell iş akışını API biçiminde dışa aktarması gerekiyor |
+
+Ek bulgular:
+- OpenClaw `tools.invoke` yolu deep_research'e fazladan alan ekliyor ve şema reddediyor; eklentinin kendi `deep-research.view.v1.*` yöntemleri kullanılıyor.
+- Gateway yük altında 40–60 sn'de açılıyor; ses sunucusunun bağlantı süresi 15 sn'ye çıkarıldı.

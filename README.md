@@ -17,6 +17,12 @@ Bilgisayarında çalışan, "ULTRON" deyince uyanan, söylediğin işi **gerçek
 | "Evet" / "Hayır" | ULTRON'un sorusuna cevap: "Yardımcıya vereyim mi?", "Şu komutu çalıştırayım mı?" |
 | Dikte sırasında tek başına "iptal" | Söylenenleri siler, uykuya döner. |
 
+| "…, **bitince haber ver**" / "**arka planda** …" | İşi arka planda başlatır (en fazla 2); sen başka şeyler konuşabilirsin, bitince kendisi haber verir. |
+| "Arka planda ne var?" / "araştırmayı durdur" | Çalışan arka plan işlerini sayar / adı geçeni durdurur. |
+| "… **araştır**" | Derin araştırma: kaynakları tarar, kaynaklı rapor yazar (`arastirmalar/`), bitince özetini okur. |
+| "Şunu **not al**: …" / "kasaya yaz: …" | Notu not kasasına (`kasa/`, Obsidian uyumlu) yazar. |
+| "**Kasada** X hakkında ne var?" | Kasayı arar, bulunan notlarla cevap verir. |
+
 İş bitince ULTRON kısa bir sesli rapor verir ve 30 saniye boyunca "ULTRON" demene gerek kalmadan seni dinler; ses gelmezse uyur.
 
 ## Özellikler
@@ -27,6 +33,8 @@ Bilgisayarında çalışan, "ULTRON" deyince uyanan, söylediğin işi **gerçek
 - **Yardımcı yalnızca izinle:** Hiçbir iş sen söylemeden ya da "evet" demeden buluta gitmez. Yardımcıya yalnızca görevin metni ve o işte okuduğu dosyalar gider; sohbetin yerelde kalır. Yardımcı modeller sırayla denenir; cevap vermeyen atlanır ve bu ekranda görünür.
 - **Çalışma klasörü ve komut onayı:** Dosya araçları yalnızca çalışma klasörünün içinde yazabilir. ULTRON bir komut çalıştırmak isterse önce sesli sorar; cevap gelmezse çalıştırmaz.
 - **Söz kesme ve hoparlörle kullanım:** ULTRON konuşurken araya girersen susar. Kendi sesini duyup kendine cevap vermemesi için katmanlı yankı önleme vardır; kulaklık gerekmez.
+- **Kendiliğinden konuşma:** Arka plandaki iş bitince, sen konuşmuyorken araya girer; uzun süre meşgul olan ekran kartı boşalınca haber verir.
+- **Tarayıcı ve masaüstü (deneysel):** Ayrı, giriş yapılmamış bir Chrome profili ve fare/klavye kontrolü. `openclaw-eklenti/ultron-onay` eklentisi yazma, form, betik, indirme ve her masaüstü tıklaması/tuşu için sesli onay ister; ULTRON kendi penceresine ve OpenClaw arayüzüne dokunamaz. Yerel 9B model bu araçları çok adımlı işlerde henüz güvenilir kullanamıyor.
 - **Robotik ses:** Edge TTS (`tr-TR-AhmetNeural`) + ffmpeg efekt zinciri. Ayarlar `voice/ses_ayari.json` dosyasında.
 - **Holografik HUD:** Three.js küre ve üç dikey yörünge; CPU/RAM, GPU/VRAM, mikrofon dalga formu, ses spektrumu ve gecikme ölçümleri canlıdır.
 - **Kişilik:** `workspace/` klasöründe ULTRON'un ruhu (`SOUL.md`), kimliği ve çalışma kuralları.
