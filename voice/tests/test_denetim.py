@@ -13,6 +13,10 @@ from voice.etkinlik import describe, entry
     "Modeli eğitiyorum.",
     "Klasörü oluşturdum ve üç dosya ekledim.",
     "Hemen başlıyorum!",
+    "YouTube'da lofi müzik arıyorum.",
+    "Sayfayı açıyorum ve okuyorum.",
+    "İlk videoları buluyorum.",
+    "Sayfaya bakıyorum.",
     "Scripti çalıştıracağım.",
     "Dosya oluşturuldu ve içine merhaba yazıldı.",
     "Sesli Bot klasörü zaten oluşturulmuş, bot çalıştırıldı.",
@@ -109,3 +113,21 @@ def test_research_labels():
 def test_dispatch_action_wrapper_is_unwrapped():
     args = {"id": "browser", "args": {"action": "act", "kind": "type", "text": "lofi"}}
     assert describe("dispatch_action", args) == describe("browser", args["args"])
+
+
+
+@pytest.mark.parametrize("args,label_start,label_end,target", [
+    ({"action": "open", "url": "https://www.youtube.com/results?q=x"}, "açıyor", "açtı", "www.youtube.com"),
+    ({"action": "navigate", "url": "https://example.org/a"}, "açıyor", "açtı", "example.org"),
+    ({"action": "act", "kind": "click", "ref": "e12"}, "tıklıyor", "tıkladı", "e12"),
+    ({"action": "act", "kind": "type", "ref": "e3", "text": "lofi müzik"}, "yazıyor", "yazdı", "lofi müzik"),
+    ({"action": "act", "kind": "press", "key": "Enter"}, "basıyor", "bastı", "Enter"),
+    ({"action": "snapshot"}, "okuyor", "okudu", "sayfa"),
+    ({"action": "text"}, "okuyor", "okudu", "sayfa"),
+    ({"action": "screenshot"}, "bakıyor", "baktı", "ekran görüntüsü"),
+    ({"action": "start"}, "açıyor", "açtı", "tarayıcı"),
+])
+def test_browser_labels(args, label_start, label_end, target):
+    s = entry("b", "browser", args, phase="start", who="YEREL", now="t")
+    e = entry("b", "browser", args, phase="end", who="YEREL", now="t")
+    assert (s["kind"], s["label"], e["label"], s["target"]) == ("browser", label_start, label_end, target)

@@ -7,6 +7,8 @@ from voice.metin import _norm
 # Birinci tekil şahıs iş iddiası: "oluşturdum", "yazıyorum", "çalıştıracağım"… (aksansız, küçük harf)
 _STEMS = "olustur|yaz|hazırl|calıstır|kur|egit|basl|tamaml|guncell|kaydet|ekl|duzenl|devam ed|gonder|indir|yukl"
 _CLAIM = re.compile(rf"\b(?:{_STEMS})\w*?(?:d[ıiu]m|t[ıiu]m|yorum|cag[ıi]m|ceg[ıi]m)\b")
+# Şimdiki zaman iş iddiası: "arıyorum", "açıyorum", "okuyorum", "buluyorum", "bakıyorum" (aksansız).
+_DOING = re.compile(r"\b(?:arıyor|acıyor|okuyor|buluyor|bakıyor|inceliyor|topluyor|indiriyor)um\b")
 # Edilgen iddia: "dosya oluşturuldu", "bot çalıştırıldı"… Yalnızca bir iş nesnesiyle birlikte sayılır
 # ("Bu kitap 1950'de yazıldı" iddia değildir).
 _PASSIVE = re.compile(
@@ -28,7 +30,7 @@ class RunStats:
 
 def claims_action(text: str) -> bool:
     t = _norm(text)
-    return bool(_CLAIM.search(t)) or bool(_PASSIVE.search(t) and _WORK_NOUN.search(t))
+    return bool(_CLAIM.search(t) or _DOING.search(t)) or bool(_PASSIVE.search(t) and _WORK_NOUN.search(t))
 
 
 def admits_failure(text: str) -> bool:

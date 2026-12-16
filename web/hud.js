@@ -8,7 +8,7 @@ const HIST = 90; // grafik geçmişi (saniye)
 const $ = (id) => document.getElementById(id);
 
 const STATE_TR = { sleep: "UYKUDA — \"ULTRON\" DE", listening: "DİNLİYOR", asking: "CEVAP BEKLİYOR — EVET / HAYIR", hearing: "DUYUYOR", thinking: "DÜŞÜNÜYOR", working: "ÇALIŞIYOR", speaking: "KONUŞUYOR", idle: "BEKLEMEDE" };
-const ICON = { write: "✎", edit: "✎", read: "◉", exec: "▶", search: "⌕", fetch: "⇩", warn: "!", other: "•" };
+const ICON = { write: "✎", edit: "✎", read: "◉", exec: "▶", search: "⌕", fetch: "⇩", browser: "◎", research: "⌕", warn: "!", other: "•" };
 const MAX_OPS = 9;
 
 function fitCanvas(c) {

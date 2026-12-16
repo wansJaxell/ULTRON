@@ -35,7 +35,9 @@ VOICE_PREFIX = (
     "[Sesli sohbet: Patron konuşarak yazdırdı; yanlış duyulmuş kelime olabilir, bağlamdan düzelt, "
     "emin değilsen kısaca sor. Cevabın seslendirilecek: kısa konuş, markdown kullanma. "
     "İş istendiyse anlatma, araçlarla yap; yapmadığın işi yaptım deme. Klasör için mkdir gibi komut "
-    "çalıştırma: write aracı klasörü kendiliğinden oluşturur. Dosya yolunu tam okuma, adını söyle.]"
+    "çalıştırma: write aracı klasörü kendiliğinden oluşturur. Dosya yolunu tam okuma, adını söyle. "
+    "İş birden çok adımlıysa (ör. sayfayı aç, sonra oku) bütün adımları bu turda araçlarla tamamla; "
+    "'şimdi şunu yapacağım' deyip turu bitirme. Web sayfası için web_fetch boş dönerse browser aracını kullan.]"
 )
 HELPER_PREFIX = (
     "[Yardımcı görevi: Patron bu işi sana sesli olarak devretti; metin konuşma tanımadan geldi, "
