@@ -90,7 +90,7 @@ def test_is_echo_single_word_exact():
 
 
 def test_clean_shortens_windows_paths():
-    text = r"İşlem C:\Users\Aykut\Desktop\Githup Projeler\ULTRON-isleri\Sesli Bot içinde tamamlandı."
+    text = r"İşlem C:\Users\Patron\Desktop\Projeler\ULTRON-isleri\Sesli Bot içinde tamamlandı."
     assert clean_for_speech(text) == "İşlem Sesli Bot içinde tamamlandı."
 
 
