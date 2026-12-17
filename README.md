@@ -12,6 +12,30 @@ The brain is [OpenClaw](https://openclaw.ai) with a **local model** (Ollama, `qw
 
 ---
 
+## Demo
+
+**Live web search** (real time): "Can you check the weather for London?" → ULTRON searches (see `aradı London weather today` in the OPERATIONS panel) and answers by voice.
+
+![ULTRON searching the web in real time](docs/media/ultron-web-search.webp)
+
+**Honesty check and helper** (2× speed): the local model replies without doing any work → the panel shows **İŞLEM YOK** (NO ACTION) → ULTRON says "I'm struggling with this, shall I give it to the helper?" → the helper writes the answer into today's folder (`yazdı … YRD`).
+
+![ULTRON flagging a claim without action and handing the task to the helper](docs/media/ultron-helper.webp)
+
+**Full demo (11 min, with ULTRON's voice, Turkish and English):** [ultron-demo.mp4](https://github.com/wansJaxell/ULTRON/releases/download/v0.1.0/ultron-demo.mp4)
+
+### About the pauses in the video
+
+You will notice ULTRON pausing for several seconds — sometimes much longer — before it answers, and the orb stuttering at times. That is not the design; it is the hardware and the model it ran on:
+
+- **The local model:** `qwen3.5:9b` with a 32k context nearly fills an 8 GB GPU, so part of it runs on the CPU. The first reply after a pause also includes loading the model.
+- **The machine:** a laptop with an RTX 4060 (8 GB) and 16 GB RAM, which at the same time runs GPU speech recognition, the 3D HUD in the browser, text-to-speech and, during recording, the screen recorder. RAM was often below 1 GB free.
+- **The cloud helper:** NVIDIA's free tier answers in seconds at some hours and not at all at others; ULTRON waits up to 45 s per model before trying the next.
+
+ULTRON is a system that has to be **tuned to the device it runs on — or the device has to be sized for the system**. On this laptop the fixes are either lighter settings (a smaller context, a smaller speech model, a lighter HUD) or more memory (32 GB+ RAM lets a much faster 30B mixture-of-experts model run locally). See [Status and limits](#status-and-limits).
+
+---
+
 ## Why
 
 Small local models are good at talking and bad at doing. Left alone, a 9B model will happily say "I'm creating the config file… 75% done" without ever calling a tool. ULTRON is built around that problem:

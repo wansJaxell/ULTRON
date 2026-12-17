@@ -12,6 +12,30 @@ Beyni [OpenClaw](https://openclaw.ai) ve **yerel bir model** (Ollama, varsayıla
 
 ---
 
+## Demo
+
+**Canlı web araması** (gerçek hız): "Can you check the weather for London?" → ULTRON arar (OPERATIONS panelinde `aradı London weather today`) ve sesli cevap verir.
+
+![ULTRON gerçek zamanlı web araması yaparken](docs/media/ultron-web-search.webp)
+
+**Dürüstlük denetimi ve yardımcı** (2× hız): yerel model hiçbir iş yapmadan cevap verir → panelde **İŞLEM YOK** çıkar → ULTRON "Bu işte zorlanıyorum, Patron. Yardımcıya vereyim mi?" der → yardımcı cevabı günlük klasöre yazar (`yazdı … YRD`).
+
+![ULTRON araçsız iddiayı yakalayıp işi yardımcıya verirken](docs/media/ultron-helper.webp)
+
+**Tam demo (11 dk, ULTRON'un sesiyle, Türkçe ve İngilizce):** [ultron-demo.mp4](https://github.com/wansJaxell/ULTRON/releases/download/v0.1.0/ultron-demo.mp4)
+
+### Videodaki duraklamalar hakkında
+
+Videoda ULTRON'un cevap vermeden önce birkaç saniye, bazen çok daha uzun beklediğini ve kürenin yer yer takıldığını göreceksin. Bu tasarımdan değil, üzerinde çalıştığı donanım ve modelden kaynaklanıyor:
+
+- **Yerel model:** 32 bin bağlamlı `qwen3.5:9b` 8 GB ekran kartını neredeyse dolduruyor, bir kısmı işlemcide çalışıyor. Bir aradan sonraki ilk cevaba modelin yüklenmesi de ekleniyor.
+- **Bilgisayar:** RTX 4060 (8 GB) ve 16 GB RAM'li bir dizüstü; aynı anda ekran kartında konuşma tanıma, tarayıcıda 3B arayüz, seslendirme ve kayıt sırasında ekran kaydedici çalışıyor. Boş RAM sık sık 1 GB'ın altına düştü.
+- **Bulut yardımcısı:** NVIDIA'nın ücretsiz katmanı bazı saatlerde saniyeler içinde, bazı saatlerde hiç cevap vermiyor; ULTRON her model için en fazla 45 sn bekleyip sıradakine geçiyor.
+
+ULTRON **çalıştığı cihaza göre ayarlanması — ya da cihazın sisteme göre boyutlandırılması — gereken** bir sistem. Bu dizüstünde çözüm ya daha hafif ayarlar (daha küçük bağlam, daha küçük konuşma tanıma modeli, daha hafif arayüz) ya da daha fazla bellek (32 GB+ RAM ile çok daha hızlı bir 30B MoE modeli yerelde çalışabilir). Ayrıntılar: [Durum ve sınırlar](#durum-ve-sınırlar).
+
+---
+
 ## Neden
 
 Küçük yerel modeller konuşmakta iyi, iş yapmakta kötüdür. 9 milyarlık bir model kendi hâline bırakılınca hiçbir araç çağırmadan "config dosyasını oluşturuyorum, %75 bitti" der. ULTRON bu sorun üzerine kuruldu:
